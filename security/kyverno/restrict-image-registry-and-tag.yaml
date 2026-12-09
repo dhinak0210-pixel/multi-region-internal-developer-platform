@@ -1,60 +1,37 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: restrict-image-registry-and-tag
   annotations:
     policies.kyverno.io/title: Restrict Image Registries to Approved ECR and Disallow :latest
     policies.kyverno.io/category: Supply Chain Security
     policies.kyverno.io/severity: high
-    policies.kyverno.io/description: >-
-      Restricts container images to approved AtlasIDP AWS ECR registries in
-      ap-south-1, ap-southeast-2, or us-east-1, and disallows mutable :latest
-      or untagged images.
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: validate-ecr-registry
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - kube-system
-      validate:
-        message: >-
-          Images must be pulled from an approved AWS ECR registry
-          (*.dkr.ecr.ap-south-1.amazonaws.com/*,
-          *.dkr.ecr.ap-southeast-2.amazonaws.com/*, or
-          *.dkr.ecr.us-east-1.amazonaws.com/*).
-        pattern:
-          spec:
-            containers:
-              - image: "*.dkr.ecr.ap-south-1.amazonaws.com/* | *.dkr.ecr.ap-southeast-2.amazonaws.com/* | *.dkr.ecr.us-east-1.amazonaws.com/*"
-            =(initContainers):
-              - image: "*.dkr.ecr.ap-south-1.amazonaws.com/* | *.dkr.ecr.ap-southeast-2.amazonaws.com/* | *.dkr.ecr.us-east-1.amazonaws.com/*"
-    - name: disallow-latest-tag
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - kube-system
-      validate:
-        message: >-
-          Using the mutable ':latest' tag or omitting an explicit image tag is
-          disallowed. Pin images to an immutable tag or SHA256 digest.
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest & *:* | *@sha256:*"
-            =(initContainers):
-              - image: "!*:latest & *:* | *@sha256:*"
+  validationActions:
+    - Deny
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - kube-public
+            - kube-node-lease
+            - kyverno
+            - amazon-guardduty
+            - argo-rollouts
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.matches("^[^/]+\\.dkr\\.ecr\\.(ap-south-1|ap-southeast-2|us-east-1)\\.amazonaws\\.com/.+$")) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.image.matches("^[^/]+\\.dkr\\.ecr\\.(ap-south-1|ap-southeast-2|us-east-1)\\.amazonaws\\.com/.+$")))
+      message: "Images must be pulled from an approved AWS ECR registry (*.dkr.ecr.{ap-south-1,ap-southeast-2,us-east-1}.amazonaws.com/*)."
+    - expression: >-
+        object.spec.containers.all(c, !c.image.endsWith(":latest") && (c.image.contains(":") || c.image.contains("@sha256:"))) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, !c.image.endsWith(":latest") && (c.image.contains(":") || c.image.contains("@sha256:"))))
+      message: "Using the mutable ':latest' tag or omitting an explicit image tag is disallowed. Pin images to an immutable tag or SHA256 digest."

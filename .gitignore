@@ -20,3 +20,6 @@ dist/
 .vscode/
 .idea/
 *.log
+*.sarif
+.playwright-mcp/
+generated-services/

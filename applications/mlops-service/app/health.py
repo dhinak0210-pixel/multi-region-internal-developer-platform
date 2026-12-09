@@ -1,6 +1,7 @@
 """Health and readiness probe endpoints for the MLOps service."""
 
 import os
+
 from fastapi import APIRouter
 
 router = APIRouter(tags=["health"])

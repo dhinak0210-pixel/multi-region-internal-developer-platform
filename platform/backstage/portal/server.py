@@ -1,0 +1,289 @@
+"""Local zero-cost AtlasIDP Self-Service Developer Portal (Backstage-compatible).
+
+Reads Backstage catalog definitions (`platform/backstage/catalog-entities.yaml`,
+`applications/mlops-service/catalog-info.yaml`) and software template metadata
+(`platform/templates/mlops-service/template.yaml`), exposes a web UI on port 7007,
+and scaffolds real MLOps services from `platform/templates/mlops-service/skeleton/`.
+"""
+
+from __future__ import annotations
+
+import html
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+import yaml
+from fastapi import FastAPI, Form, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from jinja2 import Environment, FileSystemLoader
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE_DIR = REPO_ROOT / "platform" / "templates" / "mlops-service"
+SKELETON_DIR = TEMPLATE_DIR / "skeleton"
+CATALOG_ENTITIES_PATH = REPO_ROOT / "platform" / "backstage" / "catalog-entities.yaml"
+REF_COMPONENT_PATH = REPO_ROOT / "applications" / "mlops-service" / "catalog-info.yaml"
+DEFAULT_OUTPUT_BASE = REPO_ROOT / "generated-services"
+
+app = FastAPI(title="AtlasIDP Developer Portal", version="1.0.0")
+
+
+def _load_catalog() -> list[dict[str, Any]]:
+    entities: list[dict[str, Any]] = []
+    if CATALOG_ENTITIES_PATH.exists():
+        with CATALOG_ENTITIES_PATH.open("r", encoding="utf-8") as fh:
+            for doc in yaml.safe_load_all(fh):
+                if isinstance(doc, dict):
+                    entities.append(doc)
+    if REF_COMPONENT_PATH.exists():
+        with REF_COMPONENT_PATH.open("r", encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh)
+            if isinstance(doc, dict):
+                entities.append(doc)
+    for cat_file in sorted(DEFAULT_OUTPUT_BASE.glob("*/catalog-info.yaml")):
+        with cat_file.open("r", encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh)
+            if isinstance(doc, dict):
+                entities.append(doc)
+    return entities
+
+
+def _render_skeleton(values: dict[str, str], output_dir: Path) -> list[str]:
+    env = Environment(
+        loader=FileSystemLoader(str(SKELETON_DIR)),
+        variable_start_string="${{",
+        variable_end_string="}}",
+        block_start_string="{%",
+        block_end_string="%}",
+        keep_trailing_newline=True,
+    )
+    created_files: list[str] = []
+    for src in sorted(SKELETON_DIR.rglob("*")):
+        if not src.is_file():
+            continue
+        rel = src.relative_to(SKELETON_DIR)
+        rel_posix = rel.as_posix()
+        dst = output_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        template = env.get_template(rel_posix)
+        rendered = template.render(values=values)
+        dst.write_text(rendered, encoding="utf-8")
+        created_files.append(rel_posix)
+    return created_files
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    """Return empty 204 for favicon requests."""
+    return Response(status_code=204)
+
+
+@app.get("/healthcheck")
+def healthcheck() -> dict[str, str]:
+    """Portal liveness endpoint."""
+    return {"status": "ok", "portal": "atlasidp-local"}
+
+
+@app.get("/api/catalog")
+def get_catalog() -> JSONResponse:
+    """Return all registered catalog entities."""
+    entities = _load_catalog()
+    return JSONResponse({"count": len(entities), "entities": entities})
+
+
+@app.post("/api/scaffold")
+def scaffold_service(
+    service_name: str = Form(...),
+    team_name: str = Form("mlops"),
+    environment: str = Form("dev"),
+    aws_region: str = Form("ap-south-1"),
+    application_type: str = Form("inference-api"),
+    cpu_limit: str = Form("500m"),
+    memory_limit: str = Form("512Mi"),
+    deployment_strategy: str = Form("canary"),
+    init_git: bool = Form(True),
+) -> JSONResponse:
+    """Render the MLOps service skeleton into a local repository directory."""
+    if not re.fullmatch(r"[a-z0-9-]+", service_name):
+        raise HTTPException(
+            status_code=400,
+            detail="service_name must match ^[a-z0-9-]+$",
+        )
+    if environment not in {"dev", "staging", "production"}:
+        raise HTTPException(status_code=400, detail="Invalid environment")
+    if aws_region not in {"ap-south-1", "ap-southeast-2"}:
+        raise HTTPException(status_code=400, detail="Invalid aws_region")
+
+    output_dir = DEFAULT_OUTPUT_BASE / service_name
+    values = {
+        "service_name": service_name,
+        "team_name": team_name,
+        "environment": environment,
+        "aws_region": aws_region,
+        "application_type": application_type,
+        "cpu_limit": cpu_limit,
+        "memory_limit": memory_limit,
+        "deployment_strategy": deployment_strategy,
+    }
+    created_files = _render_skeleton(values, output_dir)
+
+    git_commit = None
+    if init_git:
+        if not (output_dir / ".git").exists():
+            subprocess.run(["git", "init", "-b", "main"], cwd=output_dir, check=True, capture_output=True)
+        subprocess.run(["git", "add", "."], cwd=output_dir, check=True, capture_output=True)
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=output_dir, check=True, capture_output=True, text=True)
+        if status.stdout.strip():
+            subprocess.run(
+                ["git", "commit", "-m", f"chore: scaffold {service_name} via AtlasIDP"],
+                cwd=output_dir,
+                check=True,
+                capture_output=True,
+            )
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=output_dir, check=True, capture_output=True, text=True)
+        git_commit = head.stdout.strip()
+
+    return JSONResponse(
+        {
+            "status": "created",
+            "service_name": service_name,
+            "output_dir": str(output_dir),
+            "files_created": len(created_files),
+            "git_commit": git_commit,
+            "catalog_entity": f"component:default/{service_name}",
+        }
+    )
+
+
+@app.get("/", response_class=HTMLResponse)
+def portal_home() -> str:
+    """Render the AtlasIDP Self-Service Developer Portal UI."""
+    entities = _load_catalog()
+    rows = []
+    for ent in entities:
+        meta = ent.get("metadata", {})
+        spec = ent.get("spec", {})
+        rows.append(
+            "<tr>"
+            f"<td>{html.escape(str(ent.get('kind', '')))}</td>"
+            f"<td><strong>{html.escape(str(meta.get('name', '')))}</strong></td>"
+            f"<td>{html.escape(str(spec.get('type', '-')))}</td>"
+            f"<td>{html.escape(str(spec.get('owner', '-')))}</td>"
+            f"<td>{html.escape(str(meta.get('description', '')))}</td>"
+            "</tr>"
+        )
+    table_rows = "\n".join(rows)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AtlasIDP Developer Portal</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 2rem; }}
+    .container {{ max-width: 1100px; margin: 0 auto; }}
+    header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 2rem; }}
+    h1 {{ margin: 0; color: #38bdf8; }}
+    .nav-links a {{ color: #93c5fd; margin-left: 1rem; text-decoration: none; }}
+    .grid {{ display: grid; grid-template-columns: 1fr 1.2fr; gap: 2rem; }}
+    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1.5rem; }}
+    label {{ display: block; margin-top: 0.75rem; font-size: 0.9rem; color: #cbd5e1; }}
+    input, select {{ width: 100%; padding: 0.5rem; margin-top: 0.25rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; box-sizing: border-box; }}
+    button {{ margin-top: 1.25rem; width: 100%; padding: 0.75rem; background: #0284c7; color: #fff; font-weight: 600; border: none; border-radius: 6px; cursor: pointer; }}
+    button:hover {{ background: #0369a1; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 0.88rem; }}
+    th, td {{ text-align: left; padding: 0.5rem; border-bottom: 1px solid #334155; }}
+    th {{ color: #38bdf8; }}
+    pre {{ background: #020617; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>AtlasIDP Developer Portal</h1>
+        <small>Build once. Deploy anywhere. Recover automatically.</small>
+      </div>
+      <div class="nav-links">
+        <a href="http://127.0.0.1:3000" target="_blank">Grafana SLO Dashboard</a>
+        <a href="http://127.0.0.1:9090" target="_blank">Prometheus</a>
+      </div>
+    </header>
+    <div class="grid">
+      <section class="card">
+        <h2>Create MLOps Service</h2>
+        <form id="scaffold-form">
+          <label for="service_name">Service Name</label>
+          <input id="service_name" name="service_name" type="text" required pattern="[a-z0-9\\-]+" placeholder="fraud-scoring-api" />
+          <label for="team_name">Team Name</label>
+          <select id="team_name" name="team_name">
+            <option value="mlops">mlops</option>
+            <option value="platform-engineering">platform-engineering</option>
+            <option value="data-engineering">data-engineering</option>
+            <option value="ml-research">ml-research</option>
+          </select>
+          <label for="environment">Environment</label>
+          <select id="environment" name="environment">
+            <option value="dev">dev</option>
+            <option value="staging">staging</option>
+            <option value="production">production</option>
+          </select>
+          <label for="aws_region">Primary AWS Region</label>
+          <select id="aws_region" name="aws_region">
+            <option value="ap-south-1">ap-south-1 (Mumbai)</option>
+            <option value="ap-southeast-2">ap-southeast-2 (Sydney)</option>
+          </select>
+          <label for="application_type">Application Type</label>
+          <select id="application_type" name="application_type">
+            <option value="inference-api">inference-api</option>
+            <option value="batch-scoring">batch-scoring</option>
+          </select>
+          <label for="cpu_limit">CPU Limit</label>
+          <input id="cpu_limit" name="cpu_limit" type="text" value="500m" />
+          <label for="memory_limit">Memory Limit</label>
+          <input id="memory_limit" name="memory_limit" type="text" value="512Mi" />
+          <label for="deployment_strategy">Deployment Strategy</label>
+          <select id="deployment_strategy" name="deployment_strategy">
+            <option value="canary">canary</option>
+            <option value="rolling">rolling</option>
+          </select>
+          <button type="submit">Create Service</button>
+        </form>
+        <div id="result-box" style="margin-top: 1rem;"></div>
+      </section>
+      <section class="card">
+        <h2>Software Catalog ({len(entities)} Entities)</h2>
+        <table>
+          <thead><tr><th>Kind</th><th>Name</th><th>Type</th><th>Owner</th><th>Description</th></tr></thead>
+          <tbody id="catalog-body">{table_rows}</tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+  <script>
+    const form = document.getElementById("scaffold-form");
+    form.addEventListener("submit", async (e) => {{
+      e.preventDefault();
+      const body = new URLSearchParams(new FormData(form));
+      const res = await fetch("/api/scaffold", {{ method: "POST", body }});
+      const data = await res.json();
+      const box = document.getElementById("result-box");
+      if (res.ok) {{
+        box.innerHTML = `<pre id="scaffold-result">${{JSON.stringify(data, null, 2)}}</pre>`;
+        const catRes = await fetch("/api/catalog");
+        const catData = await catRes.json();
+        document.querySelector("section:nth-child(2) h2").textContent = `Software Catalog (${{catData.count}} Entities)`;
+      }} else {{
+        box.innerHTML = `<pre id="scaffold-error">${{JSON.stringify(data, null, 2)}}</pre>`;
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "7007"))
+    uvicorn.run(app, host="127.0.0.1", port=port)

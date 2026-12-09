@@ -1,6 +1,7 @@
 """Health and readiness probe endpoints for ${{ values.service_name }}."""
 
 import os
+
 from fastapi import APIRouter, HTTPException
 
 router = APIRouter(tags=["health"])

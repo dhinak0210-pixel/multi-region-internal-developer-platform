@@ -33,7 +33,7 @@
       "id": 1,
       "targets": [
         {
-          "expr": "1 - (sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m])) / sum(rate(http_requests_total{namespace=\"mlops-serving\"}[5m])))",
+          "expr": "1 - ((sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace=\"mlops-serving\"}[5m])))",
           "legendFormat": "Availability"
         }
       ],
@@ -83,7 +83,7 @@
       "id": 3,
       "targets": [
         {
-          "expr": "sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m]))",
+          "expr": "sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m])) or vector(0)",
           "legendFormat": "5xx req/s"
         }
       ],

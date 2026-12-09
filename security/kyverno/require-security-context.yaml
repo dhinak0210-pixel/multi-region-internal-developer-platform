@@ -1,128 +1,42 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: require-security-context
   annotations:
     policies.kyverno.io/title: Require Restricted Container Security Context
     policies.kyverno.io/category: Pod Security Standards (Restricted)
     policies.kyverno.io/severity: high
-    policies.kyverno.io/subject: Pod
-    policies.kyverno.io/description: >-
-      Enforces Pod Security Standards (Restricted) securityContext requirements
-      across all workload pods: allowPrivilegeEscalation must be false,
-      all Linux capabilities must be dropped (capabilities.drop: ["ALL"]),
-      and seccompProfile.type must be RuntimeDefault.
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: require-allow-privilege-escalation-false
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - kube-system
-                - amazon-guardduty
-                - kyverno
-      validate:
-        message: >-
-          Privilege escalation is disallowed. All containers, initContainers,
-          and ephemeralContainers must explicitly set
-          securityContext.allowPrivilegeEscalation to false.
-        pattern:
-          spec:
-            containers:
-              - securityContext:
-                  allowPrivilegeEscalation: false
-            =(initContainers):
-              - securityContext:
-                  allowPrivilegeEscalation: false
-            =(ephemeralContainers):
-              - securityContext:
-                  allowPrivilegeEscalation: false
-    - name: require-drop-all-capabilities
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - kube-system
-                - amazon-guardduty
-                - kyverno
-      validate:
-        message: >-
-          Containers must drop all Linux capabilities by setting
-          securityContext.capabilities.drop to ["ALL"].
-        pattern:
-          spec:
-            containers:
-              - securityContext:
-                  capabilities:
-                    drop:
-                      - ALL
-            =(initContainers):
-              - securityContext:
-                  capabilities:
-                    drop:
-                      - ALL
-            =(ephemeralContainers):
-              - securityContext:
-                  capabilities:
-                    drop:
-                      - ALL
-    - name: require-seccomp-runtime-default
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - kube-system
-                - amazon-guardduty
-                - kyverno
-      validate:
-        message: >-
-          Seccomp profile must be set to RuntimeDefault at the pod level
-          (spec.securityContext.seccompProfile.type) or on every container.
-        anyPattern:
-          - spec:
-              securityContext:
-                seccompProfile:
-                  type: RuntimeDefault
-              containers:
-                - =(securityContext):
-                    =(seccompProfile):
-                      type: RuntimeDefault
-              =(initContainers):
-                - =(securityContext):
-                    =(seccompProfile):
-                      type: RuntimeDefault
-              =(ephemeralContainers):
-                - =(securityContext):
-                    =(seccompProfile):
-                      type: RuntimeDefault
-          - spec:
-              containers:
-                - securityContext:
-                    seccompProfile:
-                      type: RuntimeDefault
-              =(initContainers):
-                - securityContext:
-                    seccompProfile:
-                      type: RuntimeDefault
-              =(ephemeralContainers):
-                - securityContext:
-                    seccompProfile:
-                      type: RuntimeDefault
+  validationActions:
+    - Deny
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - kube-public
+            - kube-node-lease
+            - kyverno
+            - amazon-guardduty
+            - argo-rollouts
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) && has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false))
+      message: "Privilege escalation is disallowed. All containers must explicitly set securityContext.allowPrivilegeEscalation to false."
+    - expression: >-
+        object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) && "ALL" in c.securityContext.capabilities.drop) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) && "ALL" in c.securityContext.capabilities.drop))
+      message: "Containers must drop ALL Linux capabilities (securityContext.capabilities.drop: [\"ALL\"])."
+    - expression: >-
+        (has(object.spec.securityContext) && has(object.spec.securityContext.seccompProfile) && object.spec.securityContext.seccompProfile.type == "RuntimeDefault") ||
+        (object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == "RuntimeDefault") &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == "RuntimeDefault")))
+      message: "Seccomp profile must be set to RuntimeDefault at the pod level or on every container."

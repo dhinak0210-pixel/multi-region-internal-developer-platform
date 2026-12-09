@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+
 from opentelemetry import trace
 
 tracer = trace.get_tracer(__name__)

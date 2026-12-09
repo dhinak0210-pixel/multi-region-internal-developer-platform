@@ -1,6 +1,7 @@
 """FastAPI MLOps inference service with Prometheus metrics."""
 
 import time
+
 from fastapi import FastAPI, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field

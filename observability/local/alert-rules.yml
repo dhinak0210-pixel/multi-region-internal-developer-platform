@@ -1,0 +1,68 @@
+groups:
+  - name: atlasidp.mlops.slo.recording
+    interval: 30s
+    rules:
+      - record: atlasidp:mlops_api:error_ratio:rate5m
+        expr: |
+          (sum(rate(http_requests_total{namespace="mlops-serving",status=~"5.."}[5m])) or vector(0))
+          /
+          sum(rate(http_requests_total{namespace="mlops-serving"}[5m]))
+      - record: atlasidp:mlops_api:error_ratio:rate1h
+        expr: |
+          (sum(rate(http_requests_total{namespace="mlops-serving",status=~"5.."}[1h])) or vector(0))
+          /
+          sum(rate(http_requests_total{namespace="mlops-serving"}[1h]))
+      - record: atlasidp:mlops_api:error_ratio:rate6h
+        expr: |
+          (sum(rate(http_requests_total{namespace="mlops-serving",status=~"5.."}[6h])) or vector(0))
+          /
+          sum(rate(http_requests_total{namespace="mlops-serving"}[6h]))
+      - record: atlasidp:mlops_api:error_budget_remaining:ratio
+        expr: |
+          1 - (
+            (sum(increase(http_requests_total{namespace="mlops-serving",status=~"5.."}[30d])) or vector(0))
+            /
+            (0.001 * sum(increase(http_requests_total{namespace="mlops-serving"}[30d])))
+          )
+  - name: atlasidp.mlops.slo.alerts
+    rules:
+      - alert: MLOpsAPISLOBurnRateCritical
+        expr: |
+          (
+            atlasidp:mlops_api:error_ratio:rate5m > (14.4 * 0.001)
+            and
+            atlasidp:mlops_api:error_ratio:rate1h > (14.4 * 0.001)
+          )
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability-99.9
+          service: mlops-inference-api
+        annotations:
+          summary: "MLOps Inference API 99.9% SLO burn rate critical"
+          description: "5m and 1h error rates exceed 14.4x the 0.1% error budget."
+      - alert: MLOpsAPISLOBurnRateWarning
+        expr: |
+          (
+            atlasidp:mlops_api:error_ratio:rate1h > (6 * 0.001)
+            and
+            atlasidp:mlops_api:error_ratio:rate6h > (6 * 0.001)
+          )
+        for: 15m
+        labels:
+          severity: warning
+          slo: availability-99.9
+          service: mlops-inference-api
+        annotations:
+          summary: "MLOps Inference API 99.9% SLO burn rate elevated"
+          description: "1h and 6h error rates exceed 6x the 0.1% error budget."
+      - alert: MLOpsAPIErrorBudgetExhausted
+        expr: atlasidp:mlops_api:error_budget_remaining:ratio < 0.10
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability-99.9
+          service: mlops-inference-api
+        annotations:
+          summary: "MLOps Inference API 30-day error budget below 10%"
+          description: "Remaining 30-day error budget is {{ $value | humanizePercentage }}."
