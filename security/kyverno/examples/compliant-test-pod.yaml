@@ -1,0 +1,64 @@
+# Phase 6 Kyverno Verification Example: Expected to be ACCEPTED by admission control
+# and Kubernetes Pod Security Admission (enforce: restricted).
+# Complies with:
+#   1. require-non-root-and-no-privileged
+#   2. require-security-context
+#   3. require-resource-limits
+#   4. restrict-image-registry-and-tag
+#
+# Usage:
+#   kubectl apply -f security/kyverno/examples/compliant-test-pod.yaml -n mlops-production
+apiVersion: v1
+kind: Pod
+metadata:
+  name: compliant-test-pod
+  labels:
+    app: kyverno-verification
+    compliance: compliant
+    app.kubernetes.io/part-of: atlasidp
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: mlops-service
+      image: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/atlasidp/platform:v1.4.2
+      imagePullPolicy: IfNotPresent
+      ports:
+        - name: http
+          containerPort: 8000
+          protocol: TCP
+      securityContext:
+        runAsNonRoot: true
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "128Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      livenessProbe:
+        httpGet:
+          path: /health
+          port: http
+        initialDelaySeconds: 5
+        periodSeconds: 10
+      readinessProbe:
+        httpGet:
+          path: /ready
+          port: http
+        initialDelaySeconds: 5
+        periodSeconds: 5

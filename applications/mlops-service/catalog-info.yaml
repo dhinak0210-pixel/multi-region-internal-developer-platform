@@ -1,0 +1,16 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: mlops-service
+  description: Reference MLOps FastAPI inference service for AtlasIDP
+  annotations:
+    github.com/project-slug: atlasidp/mlops-service
+    prometheus.io/rule: "http_requests_total"
+  tags:
+    - python
+    - fastapi
+    - mlops
+spec:
+  type: service
+  lifecycle: production
+  owner: group:mlops

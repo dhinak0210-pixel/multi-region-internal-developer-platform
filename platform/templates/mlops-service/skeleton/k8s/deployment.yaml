@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${{ values.service_name }}
+  namespace: ${{ values.team_name }}-${{ values.environment }}
+  labels:
+    app: ${{ values.service_name }}
+    app.kubernetes.io/name: ${{ values.service_name }}
+    app.kubernetes.io/part-of: atlasidp
+    app.kubernetes.io/managed-by: argocd
+    atlasidp.io/team: ${{ values.team_name }}
+    atlasidp.io/environment: ${{ values.environment }}
+    atlasidp.io/region: ${{ values.aws_region }}
+    atlasidp.io/application-type: ${{ values.application_type }}
+    atlasidp.io/deployment-strategy: ${{ values.deployment_strategy }}
+spec:
+  replicas: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: ${{ values.service_name }}
+  template:
+    metadata:
+      labels:
+        app: ${{ values.service_name }}
+        app.kubernetes.io/name: ${{ values.service_name }}
+        atlasidp.io/team: ${{ values.team_name }}
+        atlasidp.io/environment: ${{ values.environment }}
+        atlasidp.io/region: ${{ values.aws_region }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+        atlasidp.io/deployment-strategy: "${{ values.deployment_strategy }}"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ${{ values.service_name }}
+          image: 123456789012.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+              protocol: TCP
+          env:
+            - name: SERVICE_NAME
+              value: "${{ values.service_name }}"
+            - name: TEAM_NAME
+              value: "${{ values.team_name }}"
+            - name: ENVIRONMENT
+              value: "${{ values.environment }}"
+            - name: AWS_REGION
+              value: "${{ values.aws_region }}"
+            - name: APPLICATION_TYPE
+              value: "${{ values.application_type }}"
+            - name: DEPLOYMENT_STRATEGY
+              value: "${{ values.deployment_strategy }}"
+            - name: OTEL_SERVICE_NAME
+              value: "${{ values.service_name }}"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-collector.monitoring.svc.cluster.local:4318"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "${{ values.cpu_limit }}"
+              memory: "${{ values.memory_limit }}"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: tmp
+          emptyDir: {}

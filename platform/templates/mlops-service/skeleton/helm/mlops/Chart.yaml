@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mlops
+description: Helm chart for ${{ values.service_name }} MLOps service (${{ values.application_type }})
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

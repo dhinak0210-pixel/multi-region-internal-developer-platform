@@ -1,0 +1,37 @@
+# Checkov configuration for AtlasIDP Terraform PR checks
+framework:
+  - terraform
+  - terraform_plan
+
+directory:
+  - infrastructure
+
+evaluate-variables: true
+download-external-modules: false
+
+output:
+  - cli
+  - sarif
+
+soft-fail: false
+compact: true
+quiet: false
+
+skip-check:
+  # Cross-region replication is handled at the platform module level for DR buckets
+  - CKV_AWS_144
+
+hard-fail-on:
+  - CKV_AWS_19   # S3 bucket encryption at rest
+  - CKV_AWS_20   # S3 bucket public ACL
+  - CKV_AWS_21   # S3 bucket versioning
+  - CKV_AWS_53   # S3 block public ACLs
+  - CKV_AWS_54   # S3 block public policy
+  - CKV_AWS_55   # S3 ignore public ACLs
+  - CKV_AWS_56   # S3 restrict public buckets
+  - CKV_AWS_145  # S3 bucket KMS encryption
+  - CKV_AWS_38   # EKS secrets encryption
+  - CKV_AWS_39   # EKS public endpoint disabled / restricted
+  - CKV_AWS_58   # EKS control plane logging
+  - CKV_AWS_158  # CloudWatch log group KMS encryption
+  - CKV_AWS_7    # KMS key rotation enabled

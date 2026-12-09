@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ${{ values.service_name }}-quota
+  namespace: ${{ values.team_name }}-${{ values.environment }}
+  labels:
+    app.kubernetes.io/name: ${{ values.service_name }}
+    app.kubernetes.io/part-of: atlasidp
+    atlasidp.io/team: ${{ values.team_name }}
+    atlasidp.io/environment: ${{ values.environment }}
+    atlasidp.io/region: ${{ values.aws_region }}
+spec:
+  hard:
+    pods: "{% if values.environment == 'production' %}20{% else %}10{% endif %}"
+    services: "5"
+    requests.cpu: "{% if values.environment == 'production' %}4{% else %}2{% endif %}"
+    requests.memory: "{% if values.environment == 'production' %}4Gi{% else %}2Gi{% endif %}"
+    limits.cpu: "{% if values.environment == 'production' %}8{% else %}4{% endif %}"
+    limits.memory: "{% if values.environment == 'production' %}8Gi{% else %}4Gi{% endif %}"

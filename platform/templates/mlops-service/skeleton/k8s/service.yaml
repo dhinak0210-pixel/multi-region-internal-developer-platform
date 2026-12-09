@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${{ values.service_name }}
+  namespace: ${{ values.team_name }}-${{ values.environment }}
+  labels:
+    app: ${{ values.service_name }}
+    app.kubernetes.io/name: ${{ values.service_name }}
+    app.kubernetes.io/part-of: atlasidp
+    atlasidp.io/team: ${{ values.team_name }}
+    atlasidp.io/environment: ${{ values.environment }}
+    atlasidp.io/region: ${{ values.aws_region }}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8000"
+    prometheus.io/path: "/metrics"
+spec:
+  type: ClusterIP
+  selector:
+    app: ${{ values.service_name }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

@@ -1,0 +1,82 @@
+app:
+  title: AtlasIDP Developer Portal
+  baseUrl: http://localhost:7007
+
+organization:
+  name: AtlasIDP
+
+backend:
+  baseUrl: http://localhost:7007
+  listen:
+    port: 7007
+    host: 0.0.0.0
+  csp:
+    connect-src: ["'self'", "http:", "https:"]
+  cors:
+    origin: http://localhost:7007
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+
+integrations:
+  github:
+    - host: github.com
+      token: ${GITHUB_TOKEN}
+
+auth:
+  environment: development
+  providers:
+    guest: {}
+
+techdocs:
+  builder: local
+  generator:
+    runIn: local
+  publisher:
+    type: local
+
+scaffolder:
+  defaultAuthor:
+    name: AtlasIDP Scaffolder
+    email: scaffolder@atlasidp.internal
+  defaultCommitMessage: "chore: scaffold AtlasIDP MLOps service"
+
+catalog:
+  import:
+    entityFilename: catalog-info.yaml
+    pullRequestBranchName: backstage-integration
+  rules:
+    - allow:
+        - Component
+        - System
+        - API
+        - Resource
+        - Location
+        - Template
+        - Domain
+        - Group
+        - User
+  locations:
+    # Core AtlasIDP Domains, Systems, and 10 Team Groups
+    - type: file
+      target: ./platform/backstage/catalog-entities.yaml
+      rules:
+        - allow: [Domain, System, Group]
+
+    # Golden Path MLOps Service Software Template
+    - type: file
+      target: ./platform/templates/mlops-service/template.yaml
+      rules:
+        - allow: [Template]
+
+    # Reference MLOps FastAPI Service
+    - type: file
+      target: ./applications/mlops-service/catalog-info.yaml
+      rules:
+        - allow: [Component]

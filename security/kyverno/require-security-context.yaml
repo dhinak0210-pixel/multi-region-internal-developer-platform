@@ -1,0 +1,128 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-security-context
+  annotations:
+    policies.kyverno.io/title: Require Restricted Container Security Context
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Enforces Pod Security Standards (Restricted) securityContext requirements
+      across all workload pods: allowPrivilegeEscalation must be false,
+      all Linux capabilities must be dropped (capabilities.drop: ["ALL"]),
+      and seccompProfile.type must be RuntimeDefault.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-allow-privilege-escalation-false
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - amazon-guardduty
+                - kyverno
+      validate:
+        message: >-
+          Privilege escalation is disallowed. All containers, initContainers,
+          and ephemeralContainers must explicitly set
+          securityContext.allowPrivilegeEscalation to false.
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+            =(initContainers):
+              - securityContext:
+                  allowPrivilegeEscalation: false
+            =(ephemeralContainers):
+              - securityContext:
+                  allowPrivilegeEscalation: false
+    - name: require-drop-all-capabilities
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - amazon-guardduty
+                - kyverno
+      validate:
+        message: >-
+          Containers must drop all Linux capabilities by setting
+          securityContext.capabilities.drop to ["ALL"].
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  capabilities:
+                    drop:
+                      - ALL
+            =(initContainers):
+              - securityContext:
+                  capabilities:
+                    drop:
+                      - ALL
+            =(ephemeralContainers):
+              - securityContext:
+                  capabilities:
+                    drop:
+                      - ALL
+    - name: require-seccomp-runtime-default
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - amazon-guardduty
+                - kyverno
+      validate:
+        message: >-
+          Seccomp profile must be set to RuntimeDefault at the pod level
+          (spec.securityContext.seccompProfile.type) or on every container.
+        anyPattern:
+          - spec:
+              securityContext:
+                seccompProfile:
+                  type: RuntimeDefault
+              containers:
+                - =(securityContext):
+                    =(seccompProfile):
+                      type: RuntimeDefault
+              =(initContainers):
+                - =(securityContext):
+                    =(seccompProfile):
+                      type: RuntimeDefault
+              =(ephemeralContainers):
+                - =(securityContext):
+                    =(seccompProfile):
+                      type: RuntimeDefault
+          - spec:
+              containers:
+                - securityContext:
+                    seccompProfile:
+                      type: RuntimeDefault
+              =(initContainers):
+                - securityContext:
+                    seccompProfile:
+                      type: RuntimeDefault
+              =(ephemeralContainers):
+                - securityContext:
+                    seccompProfile:
+                      type: RuntimeDefault

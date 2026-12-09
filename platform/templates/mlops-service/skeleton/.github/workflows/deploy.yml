@@ -1,0 +1,221 @@
+name: "${{ values.service_name }} CI/CD"
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  SERVICE_NAME: "${{ values.service_name }}"
+  TEAM_NAME: "${{ values.team_name }}"
+  ENVIRONMENT: "${{ values.environment }}"
+  AWS_REGION: "${{ values.aws_region }}"
+  APPLICATION_TYPE: "${{ values.application_type }}"
+  DEPLOYMENT_STRATEGY: "${{ values.deployment_strategy }}"
+  ECR_REPOSITORY: "atlasidp/${{ values.service_name }}"
+
+jobs:
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest suite
+        run: PYTHONPATH=. pytest -v
+
+  build-and-scan:
+    name: Build & Trivy Vulnerability Scan
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build container image
+        run: |
+          docker build -t "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}" .
+
+      - name: Run Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}"
+          format: "sarif"
+          output: "trivy-results.sarif"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Upload Trivy SARIF report
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: "trivy-results.sarif"
+
+  push-ecr:
+    name: Push Immutable Image to AWS ECR
+    needs: build-and-scan
+    if: "{% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}"
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      ecr_registry: "{% raw %}${{ steps.login-ecr.outputs.registry }}{% endraw %}"
+      image_tag: "{% raw %}${{ github.sha }}{% endraw %}"
+      image_uri: "{% raw %}${{ steps.image.outputs.uri }}{% endraw %}"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "{% raw %}${{ secrets.AWS_DEPLOY_ROLE_ARN }}{% endraw %}"
+          aws-region: "{% raw %}${{ env.AWS_REGION }}{% endraw %}"
+          role-session-name: "github-actions-${{ values.service_name }}"
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push immutable SHA tag to ECR
+        id: image
+        env:
+          ECR_REGISTRY: "{% raw %}${{ steps.login-ecr.outputs.registry }}{% endraw %}"
+          IMAGE_TAG: "{% raw %}${{ github.sha }}{% endraw %}"
+        run: |
+          IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker build -t "${IMAGE_URI}" .
+          docker push "${IMAGE_URI}"
+          echo "uri=${IMAGE_URI}" >> "${GITHUB_OUTPUT}"
+
+  update-gitops:
+    name: Update GitOps Manifests (Non-Prod)
+    needs: push-ecr
+    if: "{% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}"
+    runs-on: ubuntu-latest
+    environment:
+      name: "{% if values.environment == 'production' %}staging{% else %}${{ values.environment }}{% endif %}"
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: "{% raw %}${{ secrets.GITOPS_TOKEN || secrets.GITHUB_TOKEN }}{% endraw %}"
+
+      - name: Update Helm values and Kubernetes Deployment image tag
+        env:
+          ECR_REGISTRY: "{% raw %}${{ needs.push-ecr.outputs.ecr_registry }}{% endraw %}"
+          IMAGE_TAG: "{% raw %}${{ needs.push-ecr.outputs.image_tag }}{% endraw %}"
+          IMAGE_URI: "{% raw %}${{ needs.push-ecr.outputs.image_uri }}{% endraw %}"
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          ecr_repo = f"{os.environ['ECR_REGISTRY']}/{os.environ['ECR_REPOSITORY']}"
+          image_tag = os.environ["IMAGE_TAG"]
+          image_uri = os.environ["IMAGE_URI"]
+
+          values_path = Path("helm/mlops/values.yaml")
+          values_text = values_path.read_text()
+          values_text = re.sub(
+              r"(^\s*repository:\s*).*$",
+              rf"\g<1>{ecr_repo}",
+              values_text,
+              flags=re.MULTILINE,
+          )
+          values_text = re.sub(
+              r"(^\s*tag:\s*).*$",
+              rf'\g<1>"{image_tag}"',
+              values_text,
+              flags=re.MULTILINE,
+          )
+          values_path.write_text(values_text)
+
+          deploy_path = Path("k8s/deployment.yaml")
+          deploy_text = deploy_path.read_text()
+          deploy_text = re.sub(
+              r"(^\s*image:\s*).*$",
+              rf"\g<1>{image_uri}",
+              deploy_text,
+              flags=re.MULTILINE,
+          )
+          deploy_path.write_text(deploy_text)
+          PY
+
+      - name: Commit and push GitOps image update
+        run: |
+          git config user.name "atlasidp-gitops-bot"
+          git config user.email "gitops-bot@atlasidp.internal"
+          git add helm/mlops/values.yaml k8s/deployment.yaml
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(gitops): update ${{ values.service_name }} to {% raw %}${{ needs.push-ecr.outputs.image_tag }}{% endraw %} [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi
+
+  deploy-production:
+    name: Promote to Production (Manual Approval)
+    needs: [push-ecr, update-gitops]
+    if: "{% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}"
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    permissions:
+      id-token: write
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: "{% raw %}${{ secrets.GITOPS_TOKEN || secrets.GITHUB_TOKEN }}{% endraw %}"
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "{% raw %}${{ secrets.AWS_DEPLOY_ROLE_ARN }}{% endraw %}"
+          aws-region: "{% raw %}${{ env.AWS_REGION }}{% endraw %}"
+          role-session-name: "github-actions-${{ values.service_name }}-prod"
+
+      - name: Verify immutable image exists in ECR and promote GitOps tag
+        env:
+          IMAGE_TAG: "{% raw %}${{ needs.push-ecr.outputs.image_tag }}{% endraw %}"
+          IMAGE_URI: "{% raw %}${{ needs.push-ecr.outputs.image_uri }}{% endraw %}"
+        run: |
+          aws ecr describe-images \
+            --region "${AWS_REGION}" \
+            --repository-name "${ECR_REPOSITORY}" \
+            --image-ids "imageTag=${IMAGE_TAG}"
+          git tag -f "prod-${IMAGE_TAG:0:12}"
+          git push -f origin "prod-${IMAGE_TAG:0:12}"
+          {
+            echo "### Production Promotion Approved"
+            echo "- **Service**: \`${SERVICE_NAME}\`"
+            echo "- **Team**: \`${TEAM_NAME}\`"
+            echo "- **Primary Region**: \`${AWS_REGION}\`"
+            echo "- **Strategy**: \`${DEPLOYMENT_STRATEGY}\`"
+            echo "- **Image**: \`${IMAGE_URI}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

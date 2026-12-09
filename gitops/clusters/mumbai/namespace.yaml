@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mlops-production
+  labels:
+    app.kubernetes.io/part-of: atlasidp
+    atlasidp.io/environment: production
+    atlasidp.io/region: ap-south-1
+    atlasidp.io/cluster: mumbai-prod
+    atlasidp.io/cluster-role: primary
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

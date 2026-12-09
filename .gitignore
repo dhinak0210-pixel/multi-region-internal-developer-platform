@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# Node / Backstage
+node_modules/
+dist/
+
+# IDE & OS
+.DS_Store
+.vscode/
+.idea/
+*.log

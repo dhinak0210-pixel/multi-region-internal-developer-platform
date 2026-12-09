@@ -1,0 +1,16 @@
+aws_region                  = "ap-south-1"
+team                        = "platform-engineering"
+service                     = "idp-core"
+owner                       = "platform-sre@atlasidp.internal"
+eks_endpoint_public_access  = false
+eks_desired_size            = 1
+eks_min_size                = 1
+eks_max_size                = 2
+db_instance_count           = 1
+db_instance_class           = "db.t4g.medium"
+db_deletion_protection      = false
+db_skip_final_snapshot      = true
+create_github_oidc_provider = false
+github_repositories         = ["atlasidp/atlasidp", "atlasidp/platform-gitops"]
+monthly_budget_limit_usd    = 300
+alert_email_addresses       = ["platform-sre@example.com"]

@@ -1,0 +1,16 @@
+environment                = "dr"
+team                       = "platform-engineering"
+service                    = "idp-core"
+owner                      = "platform-sre@atlasidp.internal"
+eks_endpoint_public_access = false
+eks_desired_size           = 1
+eks_min_size               = 1
+eks_max_size               = 4
+global_cluster_identifier  = "atlasidp-global-db"
+db_instance_count          = 1
+db_instance_class          = "db.r6g.large"
+db_deletion_protection     = true
+db_skip_final_snapshot     = true
+create_github_cicd_role    = false
+enable_budget_alert        = false
+alert_email_addresses      = ["platform-sre@example.com"]

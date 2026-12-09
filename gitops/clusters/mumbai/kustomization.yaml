@@ -1,0 +1,74 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mlops-production
+
+resources:
+  - namespace.yaml
+  - resource-quota.yaml
+  - ../../rollouts
+
+labels:
+  - pairs:
+      atlasidp.io/region: ap-south-1
+      atlasidp.io/cluster: mumbai-prod
+    includeSelectors: false
+
+images:
+  - name: ghcr.io/atlasidp/mlops-inference-api
+    newName: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/atlasidp/platform
+    newTag: v1.4.2
+
+patches:
+  - target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: Rollout
+      name: mlops-inference-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: atlasidp-model-artifacts-mumbai
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: AWS_REGION
+          value: ap-south-1
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: AWS_DEFAULT_REGION
+          value: ap-south-1
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SERVICE_NAME
+          value: mlops-inference-api
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: CLUSTER_NAME
+          value: atlasidp-mumbai-eks
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: DEPLOYMENT_ROLE
+          value: primary
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+      - op: add
+        path: /spec/template/spec/containers/0/securityContext
+        value:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop:
+              - ALL

@@ -1,0 +1,72 @@
+{
+  "description": "AtlasIDP chaos drill: delete serving pods and terminate 50% of Mumbai EKS workload node group instances to validate self-healing and SLO resilience.",
+  "stopConditions": [
+    {
+      "source": "aws:cloudwatch:alarm",
+      "value": "arn:aws:cloudwatch:ap-south-1:123456789012:alarm:atlasidp-mlops-slo-critical"
+    }
+  ],
+  "targets": {
+    "mlopsServingPods": {
+      "resourceType": "aws:eks:pod",
+      "parameters": {
+        "clusterIdentifier": "arn:aws:eks:ap-south-1:123456789012:cluster/atlasidp-mumbai-eks",
+        "namespace": "mlops-serving",
+        "selectorType": "labelSelector",
+        "selectorValue": "app=mlops-inference-api"
+      },
+      "selectionMode": "PERCENT(50)"
+    },
+    "mumbaiWorkloadNodegroup": {
+      "resourceType": "aws:eks:nodegroup",
+      "resourceArns": [
+        "arn:aws:eks:ap-south-1:123456789012:nodegroup/atlasidp-mumbai-eks/atlasidp-mumbai-eks-ng/00000000-0000-0000-0000-000000000000"
+      ],
+      "selectionMode": "ALL"
+    }
+  },
+  "actions": {
+    "deleteMLOpsPods": {
+      "actionId": "aws:eks:pod-delete",
+      "description": "Delete 50% of mlops-inference-api pods in mlops-serving to verify topology spread and zero-downtime recovery",
+      "parameters": {
+        "gracePeriodSeconds": "5",
+        "kubernetesServiceAccount": "fis-eks-sa"
+      },
+      "targets": {
+        "Pods": "mlopsServingPods"
+      }
+    },
+    "terminateHalfWorkloadNodes": {
+      "actionId": "aws:eks:terminate-nodegroup-instances",
+      "description": "Terminate 50% of EC2 worker nodes in atlasidp-mumbai-eks-ng to verify Managed Node Group replacement and pod rescheduling",
+      "startAfter": [
+        "deleteMLOpsPods"
+      ],
+      "parameters": {
+        "instanceTerminationPercentage": "50"
+      },
+      "targets": {
+        "Nodegroups": "mumbaiWorkloadNodegroup"
+      }
+    }
+  },
+  "roleArn": "arn:aws:iam::123456789012:role/AtlasIDP-FISExperimentRole",
+  "logConfiguration": {
+    "cloudWatchLogsConfiguration": {
+      "logGroupArn": "arn:aws:logs:ap-south-1:123456789012:log-group:/aws/fis/atlasidp-chaos-drills:*"
+    },
+    "logSchemaVersion": 2
+  },
+  "experimentOptions": {
+    "accountTargeting": "single-account",
+    "emptyTargetResolutionMode": "fail"
+  },
+  "tags": {
+    "Project": "AtlasIDP",
+    "Environment": "primary",
+    "Owner": "platform-sre@atlasidp.internal",
+    "CostCenter": "CC-PLAT-001",
+    "ManagedBy": "terraform"
+  }
+}

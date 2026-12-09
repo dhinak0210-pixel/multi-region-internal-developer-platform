@@ -1,0 +1,247 @@
+name: MLOps Service CI/CD
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "applications/mlops-service/**"
+      - ".github/workflows/mlops-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "applications/mlops-service/**"
+      - ".github/workflows/mlops-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: atlasidp/platform
+  IMAGE_NAME: mlops-service
+
+jobs:
+  test:
+    name: Unit Tests (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: applications/mlops-service
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: applications/mlops-service/requirements.txt
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m pytest -v --junitxml=pytest-report.xml
+
+      - name: Upload pytest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-report
+          path: applications/mlops-service/pytest-report.xml
+          retention-days: 7
+
+  build-and-scan:
+    name: Docker Build & Trivy Scan
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate immutable image tag
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "image_tag=v1.4.${GITHUB_RUN_NUMBER}-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: applications/mlops-service
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Trivy vulnerability scan (summary)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH
+
+      - name: Run Trivy vulnerability gate (SARIF)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Upload Trivy SARIF to GitHub Security
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-mlops-service
+
+      - name: Save scanned image artifact
+        if: github.event_name != 'pull_request'
+        run: docker save "${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}" -o /tmp/mlops-image.tar
+
+      - name: Upload scanned image artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlops-image
+          path: /tmp/mlops-image.tar
+          retention-days: 1
+
+  push-to-ecr:
+    name: AWS OIDC Auth & ECR Push
+    needs: build-and-scan
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      account_id: ${{ steps.aws-identity.outputs.account_id }}
+      ecr_registry: ${{ steps.login-ecr.outputs.registry }}
+      image_tag: ${{ needs.build-and-scan.outputs.image_tag }}
+      image_digest: ${{ steps.push-image.outputs.digest }}
+    steps:
+      - name: Download scanned image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mlops-image
+          path: /tmp
+
+      - name: Load scanned Docker image
+        run: docker load -i /tmp/mlops-image.tar
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GitHubActions-MLOps-CI-${{ github.run_id }}
+
+      - name: Resolve AWS Account ID
+        id: aws-identity
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=${ACCOUNT_ID}" >> "${GITHUB_OUTPUT}"
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push immutable image to ECR (ap-south-1)
+        id: push-image
+        run: |
+          REGISTRY="${{ steps.login-ecr.outputs.registry }}"
+          TAG="${{ needs.build-and-scan.outputs.image_tag }}"
+          LOCAL_IMAGE="${{ env.IMAGE_NAME }}:${TAG}"
+          ECR_IMAGE="${REGISTRY}/${{ env.ECR_REPOSITORY }}:${TAG}"
+
+          docker tag "${LOCAL_IMAGE}" "${ECR_IMAGE}"
+          docker push "${ECR_IMAGE}"
+
+          # ECR cross-region replication mirrors ap-south-1 images to ap-southeast-2
+          DIGEST=$(aws ecr describe-images \
+            --region "${{ env.AWS_REGION }}" \
+            --repository-name "${{ env.ECR_REPOSITORY }}" \
+            --image-ids "imageTag=${TAG}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+
+  production-approval:
+    name: Production Environment Approval
+    needs: push-to-ecr
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://argocd.atlasidp.internal/applications/atlasidp-mlops-serving
+    steps:
+      - name: Record production deployment approval
+        run: |
+          {
+            echo "### Production Deployment Approved"
+            echo "- **Image Tag**: \`${{ needs.push-to-ecr.outputs.image_tag }}\`"
+            echo "- **Image Digest**: \`${{ needs.push-to-ecr.outputs.image_digest }}\`"
+            echo "- **Primary Registry**: \`${{ needs.push-to-ecr.outputs.ecr_registry }}/${{ env.ECR_REPOSITORY }}\`"
+            echo "- **Target Clusters**: \`mumbai-prod (ap-south-1)\`, \`sydney-prod (ap-southeast-2)\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  gitops-tag-bump:
+    name: GitOps Image Tag Bump
+    needs: [push-to-ecr, production-approval]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Update Kustomize image tags for Mumbai and Sydney
+        env:
+          ACCOUNT_ID: ${{ needs.push-to-ecr.outputs.account_id }}
+          IMAGE_TAG: ${{ needs.push-to-ecr.outputs.image_tag }}
+        run: |
+          MUMBAI_FILE="gitops/clusters/mumbai/kustomization.yaml"
+          SYDNEY_FILE="gitops/clusters/sydney/kustomization.yaml"
+
+          yq -i "(.images[] | select(.name == \"ghcr.io/atlasidp/mlops-inference-api\")).newName = \"${ACCOUNT_ID}.dkr.ecr.ap-south-1.amazonaws.com/${{ env.ECR_REPOSITORY }}\"" "${MUMBAI_FILE}"
+          yq -i "(.images[] | select(.name == \"ghcr.io/atlasidp/mlops-inference-api\")).newTag = \"${IMAGE_TAG}\"" "${MUMBAI_FILE}"
+
+          yq -i "(.images[] | select(.name == \"ghcr.io/atlasidp/mlops-inference-api\")).newName = \"${ACCOUNT_ID}.dkr.ecr.ap-southeast-2.amazonaws.com/${{ env.ECR_REPOSITORY }}\"" "${SYDNEY_FILE}"
+          yq -i "(.images[] | select(.name == \"ghcr.io/atlasidp/mlops-inference-api\")).newTag = \"${IMAGE_TAG}\"" "${SYDNEY_FILE}"
+
+      - name: Commit and push GitOps manifests
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add gitops/clusters/mumbai/kustomization.yaml gitops/clusters/sydney/kustomization.yaml
+          if git diff --staged --quiet; then
+            echo "No GitOps manifest changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(gitops): bump mlops-service image to ${{ needs.push-to-ecr.outputs.image_tag }} [skip ci]"
+          git pull --rebase origin main
+          git push origin main

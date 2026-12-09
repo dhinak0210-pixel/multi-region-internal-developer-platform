@@ -1,0 +1,26 @@
+# Phase 6 Kyverno Verification Example: Expected to be REJECTED by admission control.
+# Demonstrates violations of:
+#   1. require-non-root-and-no-privileged (privileged: true, runAsNonRoot: false)
+#   2. require-security-context (allowPrivilegeEscalation: true, missing drop ALL & seccompProfile)
+#   3. require-resource-limits (missing CPU/memory requests and limits)
+#   4. restrict-image-registry-and-tag (unapproved registry and mutable :latest tag)
+#
+# Usage:
+#   kubectl apply -f security/kyverno/examples/non-compliant-test-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: non-compliant-test-pod
+  labels:
+    app: kyverno-verification
+    compliance: non-compliant
+spec:
+  containers:
+    - name: insecure-container
+      image: nginx:latest
+      securityContext:
+        runAsNonRoot: false
+        privileged: true
+        allowPrivilegeEscalation: true
+      ports:
+        - containerPort: 80

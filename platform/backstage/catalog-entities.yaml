@@ -1,0 +1,226 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: mlops
+  title: MLOps & Model Serving
+  description: End-to-end machine learning inference, batch scoring, and model artifact lifecycle services.
+spec:
+  owner: group:mlops
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: core-platform
+  title: Core Cloud Platform
+  description: Multi-region EKS compute, GitOps delivery pipelines, developer portal, and SLO observability.
+spec:
+  owner: group:platform-engineering
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: security-and-governance
+  title: Security & Governance
+  description: Policy-as-code guardrails, AWS Organizations SCPs, admission control, and FinOps controls.
+spec:
+  owner: group:cloud-security
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: mlops-platform
+  title: MLOps Serving Platform
+  description: Self-service FastAPI model inference and batch scoring workloads across ap-south-1 and ap-southeast-2.
+spec:
+  owner: group:mlops
+  domain: mlops
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: multi-region-eks
+  title: Multi-Region Amazon EKS Infrastructure
+  description: Active-passive EKS clusters, VPCs, KMS-encrypted ECR, and S3 cross-region replication.
+spec:
+  owner: group:platform-engineering
+  domain: core-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: gitops-delivery
+  title: GitOps Progressive Delivery
+  description: GitHub Actions OIDC CI/CD, Argo CD ApplicationSets, and Argo Rollouts canary automation.
+spec:
+  owner: group:developer-experience
+  domain: core-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: observability-and-slo
+  title: Observability & SLO Engine
+  description: Prometheus metrics, OpenTelemetry tracing, Grafana dashboards, and multi-window burn-rate alerting.
+spec:
+  owner: group:sre-reliability
+  domain: core-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: policy-and-compliance
+  title: Policy & Guardrails Enforcement
+  description: Checkov IaC scanning, Kyverno Kubernetes admission enforcement, Trivy image scanning, and AWS SCPs.
+spec:
+  owner: group:cloud-security
+  domain: security-and-governance
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: platform-engineering
+  title: Platform Engineering
+  description: Owns core AWS Terraform infrastructure, multi-region EKS clusters, and Backstage golden path templates.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-platform"
+spec:
+  type: team
+  profile:
+    displayName: Platform Engineering
+    email: platform-engineering@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: mlops
+  title: MLOps Engineering
+  description: Owns model serving templates, reference inference APIs, and ML lifecycle tooling.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-mlops"
+spec:
+  type: team
+  profile:
+    displayName: MLOps Engineering
+    email: mlops@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: data-engineering
+  title: Data Engineering
+  description: Owns ingestion pipelines, feature data lakes, and cross-region S3 data governance.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-data-eng"
+spec:
+  type: team
+  profile:
+    displayName: Data Engineering
+    email: data-engineering@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: ml-research
+  title: ML Research & Modeling
+  description: Builds fraud detection, recommendation, and risk scoring models deployed onto AtlasIDP.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-ml-research"
+spec:
+  type: team
+  profile:
+    displayName: ML Research & Modeling
+    email: ml-research@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: feature-store
+  title: Feature Store Team
+  description: Manages low-latency online/offline feature serving and metadata stores.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-feature-store"
+spec:
+  type: team
+  profile:
+    displayName: Feature Store Team
+    email: feature-store@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: sre-reliability
+  title: SRE & Reliability
+  description: Owns SLO burn-rate alerts, disaster recovery drills, Prometheus/Grafana, and incident response.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-sre"
+spec:
+  type: team
+  profile:
+    displayName: SRE & Reliability
+    email: sre-reliability@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: cloud-security
+  title: Cloud Security & Governance
+  description: Owns AWS Organizations SCPs, Kyverno policies, Checkov CI gates, IAM OIDC, and STRIDE threat reviews.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-security"
+spec:
+  type: team
+  profile:
+    displayName: Cloud Security & Governance
+    email: cloud-security@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: finops
+  title: FinOps & Cloud Economics
+  description: Tracks regional AWS spend, tag compliance, Graviton/Spot adoption, and budget anomaly alerts.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-finops"
+spec:
+  type: team
+  profile:
+    displayName: FinOps & Cloud Economics
+    email: finops@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: developer-experience
+  title: Developer Experience
+  description: Maintains Backstage portal plugins, GitHub Actions CI/CD templates, and Argo CD/Rollouts workflows.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-devex"
+spec:
+  type: team
+  profile:
+    displayName: Developer Experience
+    email: developer-experience@atlasidp.internal
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: inference-runtime
+  title: Inference Runtime Team
+  description: Optimizes FastAPI serving runtimes, OpenTelemetry instrumentation, and autoscaling policies.
+  annotations:
+    atlasidp.io/slack-channel: "#atlas-inference-runtime"
+spec:
+  type: team
+  profile:
+    displayName: Inference Runtime Team
+    email: inference-runtime@atlasidp.internal
+  children: []

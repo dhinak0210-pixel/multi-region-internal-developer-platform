@@ -1,0 +1,60 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registry-and-tag
+  annotations:
+    policies.kyverno.io/title: Restrict Image Registries to Approved ECR and Disallow :latest
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Restricts container images to approved AtlasIDP AWS ECR registries in
+      ap-south-1, ap-southeast-2, or us-east-1, and disallows mutable :latest
+      or untagged images.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-ecr-registry
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+      validate:
+        message: >-
+          Images must be pulled from an approved AWS ECR registry
+          (*.dkr.ecr.ap-south-1.amazonaws.com/*,
+          *.dkr.ecr.ap-southeast-2.amazonaws.com/*, or
+          *.dkr.ecr.us-east-1.amazonaws.com/*).
+        pattern:
+          spec:
+            containers:
+              - image: "*.dkr.ecr.ap-south-1.amazonaws.com/* | *.dkr.ecr.ap-southeast-2.amazonaws.com/* | *.dkr.ecr.us-east-1.amazonaws.com/*"
+            =(initContainers):
+              - image: "*.dkr.ecr.ap-south-1.amazonaws.com/* | *.dkr.ecr.ap-southeast-2.amazonaws.com/* | *.dkr.ecr.us-east-1.amazonaws.com/*"
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+      validate:
+        message: >-
+          Using the mutable ':latest' tag or omitting an explicit image tag is
+          disallowed. Pin images to an immutable tag or SHA256 digest.
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest & *:* | *@sha256:*"
+            =(initContainers):
+              - image: "!*:latest & *:* | *@sha256:*"

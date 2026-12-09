@@ -1,0 +1,126 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-namespace-quota
+  annotations:
+    policies.kyverno.io/title: Generate and Enforce Default Namespace ResourceQuota
+    policies.kyverno.io/category: Multi-Tenancy and Resource Management
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Namespace, ResourceQuota
+    policies.kyverno.io/description: >-
+      Automatically generates and synchronizes a default ResourceQuota for all
+      workload namespaces, enforces that workload ResourceQuotas define CPU,
+      memory, and pod hard limits, and prevents tenants from deleting the
+      platform-managed default quota.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: generate-default-resource-quota
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - kyverno
+                - argocd
+                - monitoring
+                - amazon-guardduty
+                - ingress-nginx
+                - cert-manager
+                - external-secrets
+      generateExisting: true
+      generate:
+        apiVersion: v1
+        kind: ResourceQuota
+        name: default-resource-quota
+        namespace: "{{request.object.metadata.name}}"
+        synchronize: true
+        data:
+          metadata:
+            labels:
+              app.kubernetes.io/managed-by: kyverno
+              app.kubernetes.io/part-of: atlasidp
+              atlasidp.io/policy: default-namespace-quota
+          spec:
+            hard:
+              requests.cpu: "8"
+              requests.memory: "16Gi"
+              limits.cpu: "16"
+              limits.memory: "32Gi"
+              pods: "40"
+              services: "20"
+              persistentvolumeclaims: "10"
+    - name: enforce-resource-quota-spec
+      match:
+        any:
+          - resources:
+              kinds:
+                - ResourceQuota
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - kyverno
+                - argocd
+                - monitoring
+                - amazon-guardduty
+                - ingress-nginx
+                - cert-manager
+                - external-secrets
+      validate:
+        message: >-
+          Workload ResourceQuotas must define hard limits for requests.cpu,
+          requests.memory, limits.cpu, limits.memory, and pods.
+        pattern:
+          spec:
+            hard:
+              requests.cpu: "?*"
+              requests.memory: "?*"
+              limits.cpu: "?*"
+              limits.memory: "?*"
+              pods: "?*"
+    - name: protect-default-resource-quota
+      match:
+        any:
+          - resources:
+              kinds:
+                - ResourceQuota
+              names:
+                - default-resource-quota
+              operations:
+                - DELETE
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - kyverno
+                - argocd
+                - monitoring
+                - amazon-guardduty
+                - ingress-nginx
+                - cert-manager
+                - external-secrets
+      preconditions:
+        all:
+          - key: "{{ request.userInfo.username }}"
+            operator: NotEquals
+            value: "system:serviceaccount:kyverno:kyverno-background-controller"
+      validate:
+        message: >-
+          Deleting the platform-enforced default-resource-quota from a workload
+          namespace is prohibited.
+        deny: {}

@@ -1,0 +1,59 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: atlasidp-mlops-serving
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: atlasidp
+    app.kubernetes.io/component: gitops
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - cluster: mumbai-prod
+            region: ap-south-1
+            server: https://eks-mumbai.atlasidp.internal
+            namespace: mlops-serving
+            replicas: "4"
+            prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          - cluster: sydney-prod
+            region: ap-southeast-2
+            server: https://eks-sydney.atlasidp.internal
+            namespace: mlops-serving
+            replicas: "4"
+            prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
+  template:
+    metadata:
+      name: "atlasidp-mlops-{{.cluster}}"
+      namespace: argocd
+      labels:
+        atlasidp.io/region: "{{.region}}"
+        atlasidp.io/cluster: "{{.cluster}}"
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: atlasidp-workloads
+      source:
+        repoURL: https://github.com/atlasidp/platform-gitops.git
+        targetRevision: main
+        path: gitops/rollouts
+      destination:
+        server: "{{.server}}"
+        namespace: "{{.namespace}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+          allowEmpty: false
+        syncOptions:
+          - CreateNamespace=true
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 3m

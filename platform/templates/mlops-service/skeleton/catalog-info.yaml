@@ -1,0 +1,28 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.service_name }}
+  description: "${{ values.application_type }} MLOps service owned by ${{ values.team_name }} (${{ values.aws_region }})"
+  annotations:
+    github.com/project-slug: "${{ values.team_name }}/${{ values.service_name }}"
+    prometheus.io/rule: "http_requests_total{service=\"${{ values.service_name }}\"}"
+    grafana/dashboard-selector: "uid=atlasidp-${{ values.service_name }}"
+    atlasidp.io/aws-region: "${{ values.aws_region }}"
+    atlasidp.io/deployment-strategy: "${{ values.deployment_strategy }}"
+    atlasidp.io/cpu-limit: "${{ values.cpu_limit }}"
+    atlasidp.io/memory-limit: "${{ values.memory_limit }}"
+  tags:
+    - python
+    - fastapi
+    - mlops
+    - ${{ values.application_type }}
+    - ${{ values.aws_region }}
+  links:
+    - url: https://grafana.atlasidp.internal/d/atlasidp-${{ values.service_name }}
+      title: Grafana Service Dashboard
+      icon: dashboard
+spec:
+  type: service
+  lifecycle: ${{ values.environment }}
+  owner: group:${{ values.team_name }}
+  system: system:mlops-platform

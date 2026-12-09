@@ -1,0 +1,67 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-non-root-and-no-privileged
+  annotations:
+    policies.kyverno.io/title: Require Non-Root User and Disallow Privileged Containers
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Enforces that all pods and containers run as non-root (runAsNonRoot: true)
+      and disallows privileged containers and privilege escalation.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: check-run-as-non-root
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - amazon-guardduty
+      validate:
+        message: >-
+          Running as root is not allowed. Set securityContext.runAsNonRoot to true
+          at the pod or container level.
+        pattern:
+          spec:
+            =(securityContext):
+              =(runAsNonRoot): true
+            containers:
+              - =(securityContext):
+                  =(runAsNonRoot): true
+            =(initContainers):
+              - =(securityContext):
+                  =(runAsNonRoot): true
+    - name: disallow-privileged-containers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - amazon-guardduty
+      validate:
+        message: >-
+          Privileged mode and privilege escalation are disallowed. Set
+          securityContext.privileged and allowPrivilegeEscalation to false.
+        pattern:
+          spec:
+            containers:
+              - =(securityContext):
+                  =(privileged): false
+                  =(allowPrivilegeEscalation): false
+            =(initContainers):
+              - =(securityContext):
+                  =(privileged): false
+                  =(allowPrivilegeEscalation): false
