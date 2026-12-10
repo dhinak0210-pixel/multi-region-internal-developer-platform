@@ -1,6 +1,6 @@
 # RELEASE_REPORT.md — AtlasIDP Final QA & Release Verification
 
-**Release Tag / Baseline**: Local Zero-Cost Platform v1.0.0 (`2026-12-09`)  
+**Release Tag / Baseline**: Local Zero-Cost Platform & Verified GitHub CI v1.0.1 (`2026-12-10`)  
 **Release Owner**: Agent 10 (QA & Release Engineer) + Agent 1 (Principal Architect)
 
 ---
@@ -21,7 +21,9 @@ AtlasIDP has completed all **local zero-cost engineering phases (Phases 1–8 & 
 | **Python Lint (`app` + `tests` + `portal`)** | `ruff check` (`0.17.6`) | **PASSED** (`All checks passed!`, `0` errors) |
 | **FastAPI Unit Tests** | `applications/mlops-service/.venv/bin/pytest -v` | **PASSED (`4/4`)** (`test_health`, `test_ready`, `test_predict`, `test_metrics`) |
 | **Backstage Template Skeleton Tests** | Jinja2 render (`18` files) + `pytest` + `ruff` + `helm lint` + `trivy` | **PASSED (`7/7` pytest, `0` Ruff/Helm/Trivy findings)** |
-| **Container Build & CVE Scan** | `docker build` + `trivy image --ignore-unfixed --severity CRITICAL,HIGH --exit-code 1` (`0.77.0`) | **PASSED (`0` fixable CRITICAL/HIGH CVEs, `0` secrets)** |
+| **Container Build & CVE Scan** | `docker build` + `trivy image --ignore-unfixed --exit-code 1` (`0.77.0`) | **PASSED (`0` fixable CRITICAL/HIGH CVEs, `0` Python library CVEs with `pip`/`ensurepip` stripped, `0` secrets)** |
+| **GitHub Actions CI (`MLOps Service CI/CD`)** | Run `48561034914` on `main` (`ubuntu-latest`) | **PASSED** (`Unit Tests` + `Docker Build & Trivy Scan` green; `pytest-report` & `trivy-results-sarif` artifacts uploaded; AWS OIDC jobs cleanly skipped while unconfigured) |
+| **GitHub Actions CI (`Terraform PR Validation`)** | Run `48558640499` on `main` (`workflow_dispatch`) | **PASSED** (`Terraform Format Check`, `14/14` `Terraform Validate`, and `Checkov IaC Security Scan` green; `checkov-results-sarif` artifact uploaded) |
 | **Kubernetes Manifest Security Scan** | `trivy fs --scanners misconfig,secret --severity CRITICAL,HIGH applications/mlops-service/k8s/` | **PASSED (`0` misconfigurations, `0` secrets)** |
 | **Terraform Format & Validation** | `terraform fmt -check -recursive` & `terraform validate` (`v1.9.8`) | **PASSED (`14/14` modules & environments, `0` errors)** |
 | **Terraform IaC Security Gate** | `checkov -d infrastructure --config-file security/checkov/.checkov.yaml` (`3.4.14`) | **PASSED (`690` passed, `13/13` hard-fail green, exit `0`; `43` non-hard-fail advisory)** |
@@ -64,6 +66,6 @@ AtlasIDP has completed all **local zero-cost engineering phases (Phases 1–8 & 
 
 ## 4. Remaining Cloud / Remote Actions (Outside Zero-Cost Local Scope)
 
-1. Push local `main` to GitHub (`gh repo create ... --push`) and enable branch protection + `production` environment protection rules.
+1. **GitHub Remote Pushed (`dhinak0210-pixel/multi-region-internal-developer-platform`, Private, `main`)** — **DONE**. Remaining optional GitHub Free upgrades: switch repo to Public or GitHub Pro to enable branch protection (`main`), GHAS Code Scanning alerts, and `production` environment required reviewers, and rotate the chat-shared PAT via `gh auth login`.
 2. Run `aws login` (or `aws configure sso`) and execute `platform/terraform/backend-bootstrap` + `phase1-test-bucket` when ready for paid AWS validation.
 3. Explicitly approve AWS spend before provisioning `mumbai`/`sydney` EKS & Aurora Global Database (`$150–$480/mo` if left idle; `~$1.14–$2.78` per 4-hour drill with immediate `terraform destroy`).

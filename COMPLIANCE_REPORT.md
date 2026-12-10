@@ -152,16 +152,16 @@ All `hard-fail-on` checks and all Trivy Terraform misconfiguration checks now pa
 | **Pre-Merge IaC & Container Security Gates** | [terraform-pr.yml](.github/workflows/terraform-pr.yml), [mlops-ci.yml](.github/workflows/mlops-ci.yml) | `terraform fmt -check`, `terraform validate` (14 dirs), Checkov (`soft_fail: false`, exit `0`), `pytest`, Trivy (`CRITICAL,HIGH`, `exit-code: "1"`, `ignore-unfixed: true`). | **PASS** |
 | **Manual Production Promotion Gate** | [mlops-ci.yml](.github/workflows/mlops-ci.yml), [deploy.yml](platform/templates/mlops-service/skeleton/.github/workflows/deploy.yml) | `production-approval` / `deploy-production` jobs require GitHub `environment: production` before GitOps tag bump. | **PASS (In Workflow)** |
 
-### 4.2 Remote GitHub Repository Settings (**PENDING GITHUB REMOTE CONFIGURATION**)
+### 4.2 Remote GitHub Repository Settings (**PUSHED PRIVATE — PARTIAL ON GITHUB FREE**)
 
-> Local git has no `origin` remote configured yet ([ENVIRONMENT_REPORT.md](ENVIRONMENT_REPORT.md)). The following repository settings must be applied immediately upon pushing to GitHub:
+> Repository is live at `https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform` (`Private`, `main` synced). Live GitHub Actions runs `48561034914` (`MLOps Service CI/CD`) and `48558640499` (`Terraform PR Validation`) passed with SARIF reports archived as workflow artifacts (`trivy-results-sarif`, `checkov-results-sarif`); GitHub Free restricts native branch protection (`HTTP 403`) and GHAS Code Scanning on private repositories until made Public or upgraded to GitHub Pro:
 
-| GitHub Control | Target Configuration | Verification Command (Post-Push via `gh`) | Status |
+| GitHub Control | Target Configuration | Observed Status (`gh api`) | Status |
 | :--- | :--- | :--- | :--- |
-| **Branch Protection (`main`)** | Require Pull Request before merging (`>= 1` approval, dismiss stale reviews, require `CODEOWNERS` review for `security/**`, `.github/workflows/**`, `infrastructure/modules/iam/**`), disallow force pushes & deletions. | `gh api repos/<OWNER>/<REPO>/branches/main/protection` | **PENDING GITHUB REMOTE CONFIGURATION** |
-| **Required Status Checks** | Require `Terraform Format Check`, `Terraform Validate`, `Checkov IaC Security Scan`, `Unit Tests (pytest)`, and `Docker Build & Trivy Scan` to pass prior to merge. | `gh api repos/<OWNER>/<REPO>/branches/main/protection/required_status_checks` | **PENDING GITHUB REMOTE CONFIGURATION** |
-| **`production` Environment Protection** | Require `>= 1` reviewer from `platform-engineering` / `sre-reliability` / `cloud-security`; restrict deployment branches to `main` only. | `gh api repos/<OWNER>/<REPO>/environments/production` | **PENDING GITHUB REMOTE CONFIGURATION** |
-| **Secret Scanning & Push Protection** | Enable GitHub Secret Scanning + Push Protection + Dependabot security updates across the repository. | `gh api repos/<OWNER>/<REPO> --jq '.security_and_analysis'` | **PENDING GITHUB REMOTE CONFIGURATION** |
+| **Branch Protection (`main`)** | Require Pull Request before merging (`>= 1` approval, dismiss stale reviews, require `CODEOWNERS` review for `security/**`, `.github/workflows/**`, `infrastructure/modules/iam/**`), disallow force pushes & deletions. | `gh api repos/.../branches/main/protection` → `HTTP 403` (`Upgrade to GitHub Pro or make this repository public`) | **BLOCKED BY PRIVATE FREE TIER** |
+| **Required Status Checks** | Require `Terraform Format Check`, `Terraform Validate`, `Checkov IaC Security Scan`, `Unit Tests (pytest)`, and `Docker Build & Trivy Scan` to pass prior to merge. | Workflows passing live on GitHub (`48561034914`, `48558640499`); enforcement requires branch protection (`Public` / `Pro`) | **CI PASSING / ENFORCEMENT PENDING** |
+| **`production` Environment Protection** | Require `>= 1` reviewer from `platform-engineering` / `sre-reliability` / `cloud-security`; restrict deployment branches to `main` only. | `environments` empty (`total_count: 0`); `production-approval` job in workflow | **PENDING REMOTE CONFIG / PUBLIC OR PRO** |
+| **Secret Scanning & Code Scanning** | Enable GitHub Secret Scanning + Push Protection + Code Scanning SARIF alerts. | `security_and_analysis: null` on Private Free; SARIF reports preserved via workflow artifacts | **PARTIAL (ARTIFACTS ARCHIVED)** |
 
 ---
 

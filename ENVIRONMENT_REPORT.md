@@ -56,7 +56,7 @@
 
 ## 4. Repository & Local Cluster State
 
-- **Git Repository**: Initialized on `main` at commit `774fd4e` (`feat: initialize AtlasIDP multi-region internal developer platform`); working tree clean; **no `origin` remote configured yet**.
+- **Git Repository**: Initialized on `main` with `origin` configured (`https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform.git`, Private); `gh auth` authenticated as `dhinak0210-pixel` (system `keyring`), synced with `origin/main` and verified green on GitHub Actions (`48561034914`, `48558640499`).
 - **Kind Cluster**: `atlasidp-local` (`kindest/node:v1.31.2`) is **Running** (`Ready` single control-plane node) with `kyverno-admission-controller` (`v1.20.0`, `5/5` `ValidatingPolicy` `READY`), `argo-rollouts`, and `2/2` `mlops-service` replicas (`1/1 Running`).
 - **Local Services**: `docker-compose.yml` (`postgres`, `redis`, `prometheus`, `grafana`, `mlops-service`) healthy + AtlasIDP Developer Portal active on `127.0.0.1:7007`.
 - **AWS CLI Authentication**: **Not authenticated** (`default` has no credentials; `next-big-thing` login session expired — requires `aws login`).

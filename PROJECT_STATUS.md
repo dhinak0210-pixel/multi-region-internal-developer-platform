@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md — AtlasIDP Live Engineering Tracker
 
-**Last Updated**: 2026-12-09T10:22:00+05:30  
-**Current Phase**: Phase 11 Local QA & Release Complete (`100%` of Local Zero-Cost Gates Verified; AWS Cloud Provisioning Gated on Explicit Approval)  
-**Overall Progress**: **90% (Gates 1–8 & Local Gate 10 `COMPLETED`; Gate 9 Live Multi-Region AWS Provisioning `BLOCKED` by Zero-Cost Guardrail + AWS Auth)**
+**Last Updated**: 2026-12-10T19:25:00+05:30  
+**Current Phase**: Phase 11 Local QA, GitHub Push & Live CI Complete (`100%` of Zero-Cost Local + GitHub CI Gates Verified; AWS Cloud Provisioning Gated on Explicit Approval)  
+**Overall Progress**: **92% (Gates 1–8, Live GitHub CI/CD & Local Gate 10 `COMPLETED`; Gate 9 Live Multi-Region AWS Provisioning `BLOCKED` by Zero-Cost Guardrail + AWS Auth)**
 
 ---
 
@@ -11,11 +11,11 @@
 | Gate / Phase | Owner Agent(s) | Status | Verification Evidence / Blocker |
 | :--- | :--- | :--- | :--- |
 | **Gate 1 — Architecture & Environment** | Agent 1 (Principal Architect) | **COMPLETED** | `ENVIRONMENT_REPORT.md`, `ARCHITECTURE.md`, `docs/architecture/architecture.md`, ADRs `001`/`002`, `PROJECT_ROADMAP.md` verified |
-| **Gate 2 — Foundation & FastAPI App** | Agent 6, Agent 10 | **COMPLETED** | `ruff check` (`0` errors), `pytest -v` (`4/4` passed), `mlops-service:0.1.0` non-root Docker container built & `trivy image --ignore-unfixed` passed (`0` CRITICAL/HIGH CVEs) |
+| **Gate 2 — Foundation & FastAPI App** | Agent 6, Agent 10 | **COMPLETED** | `ruff check` (`0` errors), `pytest -v` (`4/4` passed), `mlops-service:0.1.0` non-root Docker container built (with runtime `pip`/`ensurepip` stripped) & `trivy image --ignore-unfixed` passed (`0` fixable CVEs) |
 | **Gate 3 — Local Kubernetes (Kind)** | Agent 4, Agent 10 | **COMPLETED** | `kind-atlasidp-local` (`v1.31.2`) running `2/2` hardened pods, `helm lint` (`0` failures), `trivy fs` K8s (`0` findings), `/health`, `/ready`, `/predict`, `/metrics` verified |
 | **Gate 4 — Terraform & IaC Validation** | Agent 3, Agent 7 | **COMPLETED** | `terraform fmt -check` & `terraform validate` (`14/14` passed); Checkov `690` passed, `13/13` hard-fail green (`exit 0`, `43` non-hard-fail advisory documented) |
 | **Gate 5 — Local Self-Service Portal** | Agent 5, Agent 10 | **COMPLETED** | `platform/backstage/portal/server.py` (`127.0.0.1:7007`) verified via Playwright E2E: scaffolded `fraud-scoring-api` (`18` files, Git `77248bc`, `20` catalog entities, `0` console errors, `ruff`/`helm`/`trivy` `0` findings) |
-| **Gate 6 — CI/CD & GitOps Rollouts** | Agent 6, Agent 4 | **COMPLETED** | `kubectl kustomize` (`mumbai`, `sydney`) passed; live Argo Rollouts on Kind verified `v0.1.0` `Healthy`, then `v0.2.0` (`503` `/health`) triggered `AnalysisRun` failure -> `RolloutAborted` & automatic rollback to `v0.1.0` |
+| **Gate 6 — CI/CD & GitOps Rollouts** | Agent 6, Agent 4 | **COMPLETED** | Live GitHub Actions `MLOps Service CI/CD` (run `48561034914`: `pytest` + `docker build` + `trivy` green, AWS OIDC jobs cleanly gated) & `Terraform PR Validation` (run `48558640499`: `fmt`, `14/14` `validate`, `Checkov` green); `kubectl kustomize` (`mumbai`, `sydney`) & live Kind Argo Rollouts auto-rollback verified |
 | **Gate 7 — Security & Compliance** | Agent 7 | **COMPLETED** | `SECURITY.md`, `THREAT_MODEL.md`, `STRIDE_ANALYSIS.md`, `COMPLIANCE_REPORT.md` complete; Kyverno `v1.20.0` (`5/5` `ValidatingPolicy` `Ready`) rejected `non-compliant-test-pod.yaml` & accepted `compliant-test-pod.yaml` live |
 | **Gate 8 — Local Observability & SLOs** | Agent 8 | **COMPLETED** | `docker-compose.yml` (`postgres`, `redis`, `prometheus`, `grafana`, `mlops-service`) healthy; Grafana dashboard verified in Playwright (`100%` Availability, `0` errors); simulated `503` spike triggered `MLOpsAPISLOBurnRateCritical` `firing` |
 | **Gate 9 — Multi-Region AWS & DR Drills** | Agent 2, Agent 8, Agent 9 | **BLOCKED** | Local DR & FinOps verified (`DR_TEST_REPORT.md`, `FINOPS_REPORT.md`, `dr-failover.sh --dry-run` `285s` RTO / `420ms` RPO). Live AWS deployment & FIS drills blocked pending: (1) `aws login`, (2) explicit user cost approval |
@@ -29,7 +29,8 @@
 | :--- | :--- | :--- |
 | Ruff (`applications/mlops-service` + `portal/server.py`) | **PASSED** | `All checks passed!` (`0` errors) |
 | FastAPI Pytest (`applications/mlops-service/.venv/bin/pytest -v`) | **PASSED (4/4)** | `test_health`, `test_ready`, `test_predict`, `test_metrics` |
-| Trivy Container Scan (`mlops-service:0.1.0`, `--ignore-unfixed`) | **PASSED** | `0` fixable CRITICAL/HIGH CVEs, `0` secrets |
+| Trivy Container Scan (`mlops-service:0.1.0`, `--ignore-unfixed`) | **PASSED** | `0` fixable CRITICAL/HIGH CVEs & `0` Python library CVEs (`pip`/`ensurepip` stripped), `0` secrets |
+| GitHub Actions CI (`MLOps Service CI/CD` & `Terraform PR Validation`) | **PASSED** | Live runs `48561034914` (`pytest` + `Trivy` + SARIF archive) & `48558640499` (`fmt`, `14/14` `validate`, `Checkov`) green on `dhinak0210-pixel/multi-region-internal-developer-platform` |
 | Trivy K8s Scan (`applications/mlops-service/k8s/`) | **PASSED** | `0` misconfigurations, `0` secrets |
 | Checkov Terraform Scan (`security/checkov/.checkov.yaml`) | **PASSED (exit 0)** | `690` passed, `13/13` hard-fail green (`43` advisory) |
 | Terraform Format & Validate (`14/14` modules & stacks) | **PASSED (14/14)** | Zero errors |
@@ -45,7 +46,7 @@
 
 1. **AWS CLI Auth (`aws login`)**: Required before Phase 1 AWS S3 bucket or Phase 9 multi-region deployment.
 2. **Explicit AWS Cost Approval**: Required before provisioning paid AWS resources (`~$150–$480/mo` 24/7 or `~$1.14–$2.78` per 4-hour drill with teardown).
-3. **GitHub Remote**: Local Git repo ready to push once `gh auth login` / remote repository target is specified.
+3. **GitHub Remote**: **RESOLVED** — Pushed and synced to private repo `dhinak0210-pixel/multi-region-internal-developer-platform` (`main`, `gh auth` active). Note: GitHub Free restricts branch protection (`HTTP 403`) and GHAS Code Scanning on Private repositories until switched to Public or GitHub Pro; SARIF reports are archived as workflow artifacts in the meantime.
 4. **Context7 MCP UI Toggle**: Optional; remote endpoint healthy (`200 OK`), needs UI toggle in Customizations.
 
 ---
