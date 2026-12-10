@@ -47,16 +47,17 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build container image
         run: |
           docker build -t "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}" .
 
       - name: Run Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}"
           format: "sarif"
@@ -65,9 +66,18 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      - name: Archive Trivy SARIF report
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-results-sarif
+          path: trivy-results.sarif
+          retention-days: 7
+
       - name: Upload Trivy SARIF report
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: "trivy-results.sarif"
 

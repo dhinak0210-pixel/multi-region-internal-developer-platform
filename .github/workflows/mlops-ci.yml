@@ -32,24 +32,24 @@ jobs:
         working-directory: applications/mlops-service
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: applications/mlops-service/requirements.txt
 
       - name: Install dependencies
-        run: pip install --no-cache-dir -r requirements.txt
+        run: pip install -r requirements.txt
 
       - name: Run unit tests
         run: python -m pytest -v --junitxml=pytest-report.xml
 
       - name: Upload pytest report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pytest-report
           path: applications/mlops-service/pytest-report.xml
@@ -62,11 +62,25 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read
     outputs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
+      oidc_configured: ${{ steps.aws-gate.outputs.oidc_configured }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Check AWS OIDC configuration
+        id: aws-gate
+        env:
+          AWS_OIDC_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+        run: |
+          if [ -n "${AWS_OIDC_ROLE_ARN}" ]; then
+            echo "oidc_configured=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "oidc_configured=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::secrets.AWS_OIDC_ROLE_ARN is not configured (Zero-Cost Local Mode); skipping ECR push, production approval, and GitOps tag bump."
+          fi
 
       - name: Generate immutable image tag
         id: meta
@@ -75,10 +89,10 @@ jobs:
           echo "image_tag=v1.4.${GITHUB_RUN_NUMBER}-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: applications/mlops-service
           push: false
@@ -88,7 +102,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Run Trivy vulnerability scan (summary)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
           format: table
@@ -96,7 +110,7 @@ jobs:
           severity: CRITICAL,HIGH
 
       - name: Run Trivy vulnerability gate (SARIF)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
           format: sarif
@@ -105,20 +119,29 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL,HIGH
 
+      - name: Archive Trivy SARIF report
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-results-sarif
+          path: trivy-results.sarif
+          retention-days: 7
+
       - name: Upload Trivy SARIF to GitHub Security
         if: always() && hashFiles('trivy-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
           category: trivy-mlops-service
 
       - name: Save scanned image artifact
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.aws-gate.outputs.oidc_configured == 'true'
         run: docker save "${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}" -o /tmp/mlops-image.tar
 
       - name: Upload scanned image artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && steps.aws-gate.outputs.oidc_configured == 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: mlops-image
           path: /tmp/mlops-image.tar
@@ -127,7 +150,7 @@ jobs:
   push-to-ecr:
     name: AWS OIDC Auth & ECR Push
     needs: build-and-scan
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && needs.build-and-scan.outputs.oidc_configured == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -139,7 +162,7 @@ jobs:
       image_digest: ${{ steps.push-image.outputs.digest }}
     steps:
       - name: Download scanned image artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: mlops-image
           path: /tmp
@@ -187,7 +210,7 @@ jobs:
   production-approval:
     name: Production Environment Approval
     needs: push-to-ecr
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && needs.build-and-scan.outputs.oidc_configured == 'true'
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -205,14 +228,14 @@ jobs:
 
   gitops-tag-bump:
     name: GitOps Image Tag Bump
-    needs: [push-to-ecr, production-approval]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    needs: [build-and-scan, push-to-ecr, production-approval]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && needs.build-and-scan.outputs.oidc_configured == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
