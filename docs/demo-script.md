@@ -138,7 +138,7 @@ chmod +x docs/dr-reports/dr-failover.sh
 ### Q3. How does your 6-account / 3-OU Landing Zone implement defense-in-depth from Org level down to Pod runtime?
 - **Answer:** Defense-in-depth spans 5 layers mapped in our STRIDE Threat Model (`docs/threat-model/stride.md`):
   1. **AWS Organizations SCPs (`security/scp/`)**: Restrict regions (`ap-south-1`, `ap-southeast-2`, `us-east-1`), forbid disabling S3 Public Access Block, and enforce TLS + KMS/AES256 on S3 writes across the `Security`, `Shared Services`, and `Workloads` OUs.
-  2. **IaC Static Gate (`security/checkov/.checkov.yaml`)**: Hard-fails PRs on unencrypted EKS etcd secrets (`CKV_AWS_38`), missing KMS rotation (`CKV_AWS_7`), or disabled EKS audit logs (`CKV_AWS_58`).
+  2. **IaC Static Gate (`security/checkov/.checkov.yaml`)**: Hard-fails PRs on unencrypted EKS etcd secrets (`CKV_AWS_58`), public EKS endpoints (`CKV_AWS_38`, `CKV_AWS_39`), disabled control-plane logs (`CKV_AWS_37`), missing IMDSv2 (`CKV_AWS_79`, `CKV_AWS_341`), and missing KMS rotation (`CKV_AWS_7`).
   3. **CI/CD Identity & Image Integrity (`.github/workflows/mlops-ci.yml`)**: Zero static IAM keys—GitHub OIDC (`sts:AssumeRoleWithWebIdentity` scoped to `sub`/`aud`) + Trivy CVE scan + immutable SHA tags.
   4. **Kubernetes Admission (`security/kyverno/`)**: Enforces `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, mandatory CPU/memory limits, and approved regional ECR registries without `:latest`.
   5. **Node/Pod Runtime Isolation**: IMDSv2 (`HttpPutResponseHopLimit=1`) + per-ServiceAccount IRSA + EKS KMS envelope encryption.
@@ -153,7 +153,7 @@ chmod +x docs/dr-reports/dr-failover.sh
 ---
 
 ### Q5. Walk through how Argo CD and Argo Rollouts execute a progressive canary deployment and automatically roll back a bad ML model release.
-- **Answer:** Argo CD `ApplicationSet` (`gitops/argocd/mlops-application.yaml`) uses a list generator to deploy `gitops/rollouts` across `mumbai-prod` and `sydney-prod` with `selfHeal: true` and `prune: true`. Inside the cluster, `Rollout` (`gitops/rollouts/mlops-rollout.yaml`) routes ALB weights `20%` (5m pause) -> `50%` (10m pause) -> `100%`. Starting at step 1, `AnalysisTemplate` (`gitops/rollouts/analysis-template.yaml`) queries Prometheus every minute across 5 samples: `success-rate >= 0.995` and `p95-latency <= 0.35s`. After `failureLimit: 2`, Argo Rollouts automatically aborts the canary, shifts 100% weight back to `mlops-inference-api-stable`, and leaves production protected.
+- **Answer:** Argo CD `ApplicationSet` (`gitops/argocd/mlops-application.yaml`) uses a list generator to deploy `gitops/clusters/{{.overlay}}` (`mumbai` and `sydney` overlays in `mlops-production`) with `selfHeal: true` and `prune: true`. Inside the cluster, `Rollout` (`gitops/rollouts/mlops-rollout.yaml`) routes ALB weights `20%` (5m pause) -> `50%` (10m pause) -> `100%`. Starting at step 1, `AnalysisTemplate` (`gitops/rollouts/analysis-template.yaml`) queries Prometheus every minute across 5 samples: `success-rate >= 0.995` and `p95-latency <= 0.35s`. After `failureLimit: 2`, Argo Rollouts automatically aborts the canary, shifts 100% weight back to `mlops-inference-api-stable`, and leaves production protected.
 - **Verify:** `cat gitops/rollouts/mlops-rollout.yaml && cat gitops/rollouts/analysis-template.yaml`
 
 ---
