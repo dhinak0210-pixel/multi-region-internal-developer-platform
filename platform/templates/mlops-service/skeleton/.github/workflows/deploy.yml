@@ -56,7 +56,17 @@ jobs:
         run: |
           docker build -t "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}" .
 
-      - name: Run Trivy vulnerability scan
+      - name: Run Trivy vulnerability gate (CRITICAL,HIGH)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}"
+          format: "table"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Generate Trivy SARIF report
+        if: always()
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: "{% raw %}${{ env.SERVICE_NAME }}:${{ github.sha }}{% endraw %}"
@@ -64,7 +74,8 @@ jobs:
           output: "trivy-results.sarif"
           severity: "CRITICAL,HIGH"
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
+          limit-severities-for-sarif: "true"
 
       - name: Archive Trivy SARIF report
         if: always() && hashFiles('trivy-results.sarif') != ''

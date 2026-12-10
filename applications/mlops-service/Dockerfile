@@ -11,7 +11,9 @@ RUN apt-get update && \
     addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && \
+    python3 -m pip uninstall -y pip && \
+    rm -rf /usr/local/lib/python3.12/ensurepip
 
 COPY app/ ./app/
 

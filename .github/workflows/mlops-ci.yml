@@ -101,23 +101,26 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Run Trivy vulnerability scan (summary)
+      - name: Run Trivy vulnerability gate (CRITICAL,HIGH)
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
           format: table
-          exit-code: "0"
+          exit-code: "1"
+          ignore-unfixed: true
           severity: CRITICAL,HIGH
 
-      - name: Run Trivy vulnerability gate (SARIF)
+      - name: Generate Trivy SARIF report
+        if: always()
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
           format: sarif
           output: trivy-results.sarif
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
           severity: CRITICAL,HIGH
+          limit-severities-for-sarif: "true"
 
       - name: Archive Trivy SARIF report
         if: always() && hashFiles('trivy-results.sarif') != ''
