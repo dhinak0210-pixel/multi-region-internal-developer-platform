@@ -1,0 +1,62 @@
+"""Tests for the unified AtlasIDP Portal + MLOps API entrypoint (`main.py`)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import main as unified_main
+
+client = TestClient(unified_main.app)
+
+
+def test_portal_and_mlops_routes() -> None:
+    assert client.get("/").status_code == 200
+    assert client.get("/healthcheck").json()["status"] == "ok"
+    assert client.get("/health").json()["status"] == "healthy"
+    assert client.get("/ready").json()["status"] == "ready"
+    assert client.get("/api/platform").json()["platform"] == "AtlasIDP"
+
+    catalog = client.get("/api/catalog").json()
+    assert catalog["count"] >= 1
+
+    pred = client.post("/predict", json={"features": [0.8, 0.5, 0.2]})
+    assert pred.status_code == 200
+    assert 0.0 <= pred.json()["prediction"] <= 1.0
+
+    metrics_res = client.get("/metrics")
+    assert metrics_res.status_code == 200
+    assert "http_requests_total" in metrics_res.text
+
+
+def test_cloud_scaffold_preview(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(tmp_path))
+
+    res = client.post(
+        "/api/scaffold",
+        data={
+            "service_name": "vercel-smoke-api",
+            "team_name": "mlops",
+            "environment": "staging",
+            "aws_region": "ap-south-1",
+            "application_type": "inference-api",
+            "cpu_limit": "500m",
+            "memory_limit": "512Mi",
+            "deployment_strategy": "canary",
+            "init_git": "true",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "created"
+    assert body["output_mode"] == "cloud-ephemeral"
+    assert body["git_commit"] == "cloud-ephemeral-preview"
+    assert body["files_created"] == 18
+    assert (tmp_path / "vercel-smoke-api" / "catalog-info.yaml").exists()

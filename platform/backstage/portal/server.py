@@ -11,13 +11,14 @@ from __future__ import annotations
 import html
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import uvicorn
 import yaml
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
@@ -27,27 +28,60 @@ SKELETON_DIR = TEMPLATE_DIR / "skeleton"
 CATALOG_ENTITIES_PATH = REPO_ROOT / "platform" / "backstage" / "catalog-entities.yaml"
 REF_COMPONENT_PATH = REPO_ROOT / "applications" / "mlops-service" / "catalog-info.yaml"
 DEFAULT_OUTPUT_BASE = REPO_ROOT / "generated-services"
+CLOUD_OUTPUT_BASE = Path("/tmp/atlasidp-generated-services")
+GITHUB_REPO_URL = "https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform"
+GITHUB_PAGES_URL = "https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/"
+
+
+def _is_cloud_runtime() -> bool:
+    """Return True when running in a stateless PaaS container/serverless environment."""
+    return bool(os.getenv("VERCEL") or os.getenv("RENDER"))
+
+
+def _get_output_base() -> Path:
+    """Resolve a writable directory for scaffolded service previews."""
+    override = os.getenv("ATLASIDP_OUTPUT_BASE")
+    if override:
+        return Path(override)
+    if _is_cloud_runtime():
+        return CLOUD_OUTPUT_BASE
+    return DEFAULT_OUTPUT_BASE
 
 app = FastAPI(title="AtlasIDP Developer Portal", version="1.0.0")
 
 
 def _load_catalog() -> list[dict[str, Any]]:
     entities: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    def _append_doc(doc: Any) -> None:
+        if not isinstance(doc, dict):
+            return
+        name = str(doc.get("metadata", {}).get("name", ""))
+        key = f"{doc.get('kind', '')}:{name}"
+        if key in seen_names:
+            return
+        seen_names.add(key)
+        entities.append(doc)
+
     if CATALOG_ENTITIES_PATH.exists():
         with CATALOG_ENTITIES_PATH.open("r", encoding="utf-8") as fh:
             for doc in yaml.safe_load_all(fh):
-                if isinstance(doc, dict):
-                    entities.append(doc)
+                _append_doc(doc)
     if REF_COMPONENT_PATH.exists():
         with REF_COMPONENT_PATH.open("r", encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
-            if isinstance(doc, dict):
-                entities.append(doc)
-    for cat_file in sorted(DEFAULT_OUTPUT_BASE.glob("*/catalog-info.yaml")):
-        with cat_file.open("r", encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
-            if isinstance(doc, dict):
-                entities.append(doc)
+            _append_doc(yaml.safe_load(fh))
+
+    search_roots = [DEFAULT_OUTPUT_BASE]
+    runtime_base = _get_output_base()
+    if runtime_base != DEFAULT_OUTPUT_BASE:
+        search_roots.append(runtime_base)
+    for base in search_roots:
+        if not base.exists():
+            continue
+        for cat_file in sorted(base.glob("*/catalog-info.yaml")):
+            with cat_file.open("r", encoding="utf-8") as fh:
+                _append_doc(yaml.safe_load(fh))
     return entities
 
 
@@ -117,7 +151,7 @@ def scaffold_service(
     if aws_region not in {"ap-south-1", "ap-southeast-2"}:
         raise HTTPException(status_code=400, detail="Invalid aws_region")
 
-    output_dir = DEFAULT_OUTPUT_BASE / service_name
+    output_dir = _get_output_base() / service_name
     values = {
         "service_name": service_name,
         "team_name": team_name,
@@ -130,8 +164,9 @@ def scaffold_service(
     }
     created_files = _render_skeleton(values, output_dir)
 
-    git_commit = None
-    if init_git:
+    git_commit: str | None = None
+    output_mode = "local-git"
+    if init_git and not _is_cloud_runtime() and shutil.which("git") is not None:
         if not (output_dir / ".git").exists():
             subprocess.run(["git", "init", "-b", "main"], cwd=output_dir, check=True, capture_output=True)
         subprocess.run(["git", "add", "."], cwd=output_dir, check=True, capture_output=True)
@@ -145,13 +180,18 @@ def scaffold_service(
             )
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=output_dir, check=True, capture_output=True, text=True)
         git_commit = head.stdout.strip()
+    elif init_git:
+        output_mode = "cloud-ephemeral"
+        git_commit = "cloud-ephemeral-preview"
 
     return JSONResponse(
         {
             "status": "created",
             "service_name": service_name,
             "output_dir": str(output_dir),
+            "output_mode": output_mode,
             "files_created": len(created_files),
+            "generated_files": created_files,
             "git_commit": git_commit,
             "catalog_entity": f"component:default/{service_name}",
         }
@@ -159,8 +199,23 @@ def scaffold_service(
 
 
 @app.get("/", response_class=HTMLResponse)
-def portal_home() -> str:
+def portal_home(request: Request) -> str:
     """Render the AtlasIDP Self-Service Developer Portal UI."""
+    is_local_host = (request.url.hostname or "") in {"127.0.0.1", "localhost"} and not _is_cloud_runtime()
+    if is_local_host:
+        nav_links = (
+            '<a href="http://127.0.0.1:3000" target="_blank">Grafana SLO Dashboard</a>'
+            '<a href="http://127.0.0.1:9090" target="_blank">Prometheus</a>'
+            f'<a href="{GITHUB_PAGES_URL}" target="_blank">Architecture Site</a>'
+        )
+    else:
+        nav_links = (
+            f'<a href="{GITHUB_PAGES_URL}" target="_blank">Architecture Site</a>'
+            '<a href="/docs" target="_blank">API Docs</a>'
+            '<a href="/health" target="_blank">Health</a>'
+            '<a href="/metrics" target="_blank">Metrics</a>'
+            f'<a href="{GITHUB_REPO_URL}" target="_blank">GitHub Repo</a>'
+        )
     entities = _load_catalog()
     rows = []
     for ent in entities:
@@ -207,8 +262,7 @@ def portal_home() -> str:
         <small>Build once. Deploy anywhere. Recover automatically.</small>
       </div>
       <div class="nav-links">
-        <a href="http://127.0.0.1:3000" target="_blank">Grafana SLO Dashboard</a>
-        <a href="http://127.0.0.1:9090" target="_blank">Prometheus</a>
+        {nav_links}
       </div>
     </header>
     <div class="grid">
@@ -261,6 +315,18 @@ def portal_home() -> str:
         </table>
       </section>
     </div>
+    <div class="card" style="margin-top: 2rem;">
+      <h2>Live MLOps Inference API Tester (<code>POST /predict</code>)</h2>
+      <p style="color: #94a3b8; font-size: 0.9rem;">Test real-time model scoring and Prometheus metric instrumentation directly against this deployment.</p>
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;">
+        <div style="flex: 1; min-width: 240px;">
+          <label for="predict-features">Feature Vector (JSON array)</label>
+          <input id="predict-features" type="text" value="[0.8, 0.5, 0.2]" />
+        </div>
+        <button id="predict-btn" type="button" style="width: auto; margin-top: 0; padding: 0.6rem 1.25rem;">Run /predict</button>
+      </div>
+      <div id="predict-box" style="margin-top: 1rem;"></div>
+    </div>
   </div>
   <script>
     const form = document.getElementById("scaffold-form");
@@ -279,6 +345,24 @@ def portal_home() -> str:
         box.innerHTML = `<pre id="scaffold-error">${{JSON.stringify(data, null, 2)}}</pre>`;
       }}
     }});
+    const predictBtn = document.getElementById("predict-btn");
+    if (predictBtn) {{
+      predictBtn.addEventListener("click", async () => {{
+        const pBox = document.getElementById("predict-box");
+        try {{
+          const features = JSON.parse(document.getElementById("predict-features").value);
+          const res = await fetch("/predict", {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ features }}),
+          }});
+          const data = await res.json();
+          pBox.innerHTML = `<pre>${{JSON.stringify(data, null, 2)}}</pre>`;
+        }} catch (err) {{
+          pBox.innerHTML = `<pre>${{String(err)}}</pre>`;
+        }}
+      }});
+    }}
   </script>
 </body>
 </html>"""
