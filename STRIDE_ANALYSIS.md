@@ -145,8 +145,8 @@
 
 #### `TB3-S1` (`T-S1`) — Stolen Static Keys or Over-Permissive OIDC `sub` Claim Spoofing CI Identity
 - **Category:** Spoofing
-- **Severity:** Critical
-- **Current Posture:** `infrastructure/modules/iam/main.tf` implements `aws_iam_openid_connect_provider.github` (`aud: sts.amazonaws.com`) and `.github/workflows/mlops-ci.yml` uses `aws-actions/configure-aws-credentials@v4` with zero static IAM keys; however, `infrastructure/modules/iam/variables.tf` includes `"pull_request"` in default `github_allowed_refs`.
+- **Severity:** Critical *(Mitigated in IaC)*
+- **Current Posture:** `infrastructure/modules/iam/main.tf` implements `aws_iam_openid_connect_provider.github` (`aud: sts.amazonaws.com`) and `.github/workflows/mlops-ci.yml` uses `aws-actions/configure-aws-credentials@v4` with zero static IAM keys; `infrastructure/modules/iam/variables.tf` restricts default `github_allowed_refs` strictly to `ref:refs/heads/main`, `environment:dev`, `environment:staging`, and `environment:production` (`"pull_request"` removed).
 - **Impact:** If a repository allows PR runs from forks or untrusted branches to assume a role permitting `"pull_request"` in `token.actions.githubusercontent.com:sub`, an attacker can mint short-lived STS tokens for ECR push and Terraform state modification.
 - **Remediation:** Remove `"pull_request"` from `github_allowed_refs` for any write/deploy IAM role (`github-cicd-role`); restrict production role trust policies strictly to `repo:<org>/<repo>:environment:production` and `ref:refs/heads/main`, and verify zero static IAM user access keys exist across all accounts via IAM Access Analyzer.
 - **Verification Command:**
@@ -204,8 +204,8 @@
 
 #### `TB4-T1` (`T-T1`) — Untrusted Registry Image or Mutable `:latest` Tag Tampering
 - **Category:** Tampering
-- **Severity:** Critical
-- **Current Posture:** `infrastructure/modules/ecr/main.tf` enforces `image_tag_mutability = "IMMUTABLE"`, `scan_on_push = true`, and KMS encryption; `security/kyverno/restrict-image-registry-and-tag.yaml` blocks non-ECR registries and `:latest`. However, base `gitops/rollouts/mlops-rollout.yaml` still specifies `ghcr.io/atlasidp/mlops-inference-api:v1.4.2` (relying on `gitops/clusters/{mumbai,sydney}/kustomization.yaml` to rewrite to `*.dkr.ecr.<region>.amazonaws.com/atlasidp/platform`) and `applications/mlops-service/k8s/deployment.yaml` specifies local `mlops-service:0.1.0`.
+- **Severity:** Critical *(Mitigated in GitOps overlays & ApplicationSet)*
+- **Current Posture:** `infrastructure/modules/ecr/main.tf` enforces `image_tag_mutability = "IMMUTABLE"`, `scan_on_push = true`, and KMS encryption; `security/kyverno/restrict-image-registry-and-tag.yaml` blocks non-ECR registries and `:latest`. `gitops/argocd/mlops-application.yaml` now points `path: "gitops/clusters/{{.overlay}}"` (`mumbai` / `sydney`, `namespace: mlops-production`) which rewrite base `ghcr.io` references to `*.dkr.ecr.<region>.amazonaws.com/atlasidp/platform` before cluster sync, while `applications/mlops-service/k8s/deployment.yaml` uses local `mlops-service:0.1.0` strictly for Kind testing.
 - **Impact:** Deploying the raw `gitops/rollouts` path (as currently referenced by `gitops/argocd/mlops-application.yaml` `path: gitops/rollouts`) instead of the regional Kustomize overlays (`gitops/clusters/mumbai` / `sydney`) pulls from `ghcr.io` rather than KMS-encrypted ECR and triggers Kyverno rejection.
 - **Remediation:** Point Argo CD `ApplicationSet` (`gitops/argocd/mlops-application.yaml`) to `gitops/clusters/{{.overlay}}` (`mumbai` / `sydney`) instead of unpatched `gitops/rollouts`, and pin images by `@sha256:` digest produced by `push-to-ecr` (`needs.push-to-ecr.outputs.image_digest`).
 - **Verification Command:**
@@ -252,8 +252,8 @@
 
 #### `TB5-T1` (`T-T2`) — Privileged Container Escape or Writable Root Filesystem Tampering
 - **Category:** Tampering
-- **Severity:** Critical
-- **Current Posture:** `security/kyverno/require-non-root.yaml` and `require-security-context.yaml` enforce `runAsNonRoot: true`, `privileged: false`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and `seccompProfile.type: RuntimeDefault`. However, `applications/mlops-service/k8s/deployment.yaml` sets `readOnlyRootFilesystem: false` (flagged `KSV-0014 HIGH` by Trivy), `gitops/rollouts/mlops-rollout.yaml` lacks base `securityContext` (added only in cluster overlays), and Kyverno CRDs are not yet installed in `kind-atlasidp-local`.
+- **Severity:** Critical *(Mitigated locally & in manifests)*
+- **Current Posture:** `security/kyverno/require-non-root.yaml` and `require-security-context.yaml` enforce `runAsNonRoot: true`, `privileged: false`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and `seccompProfile.type: RuntimeDefault`. `applications/mlops-service/k8s/deployment.yaml` sets `readOnlyRootFilesystem: true` (with `/tmp` `emptyDir`), `seccompProfile: RuntimeDefault`, and `automountServiceAccountToken: false` (`0` Trivy findings), cluster overlays patch `gitops/rollouts/mlops-rollout.yaml`, and all `5/5` Kyverno `ValidatingPolicy` rules are installed and enforced on `kind-atlasidp-local`.
 - **Impact:** A compromised FastAPI process running with a writable root filesystem (`readOnlyRootFilesystem: false`) or deployed into a cluster without active Kyverno admission webhooks can drop malicious binaries onto disk or exploit kernel privileges for node escape.
 - **Remediation:** Update `applications/mlops-service/k8s/deployment.yaml` to set `readOnlyRootFilesystem: true` (matching `helm/mlops/templates/deployment.yaml` and `compliant-test-pod.yaml`) with an `emptyDir` mount on `/tmp`, tighten `require-non-root.yaml` so `runAsNonRoot: true` is mandatory rather than optional `=(securityContext)`, and install Kyverno on `kind-atlasidp-local` and all EKS clusters.
 - **Verification Command:**
@@ -263,8 +263,8 @@
 
 #### `TB5-S1` (`T-S2`) — EC2 IMDSv1 SSRF Credential Theft from Worker Node Role
 - **Category:** Spoofing
-- **Severity:** High
-- **Current Posture:** `docs/threat-model/stride.md` specifies IMDSv2 (`HttpPutResponseHopLimit=1`) and IRSA/Pod Identity; however, `infrastructure/modules/eks/main.tf` provisions `aws_eks_node_group.this` **without** an `aws_launch_template` enforcing `metadata_options { http_endpoint = "enabled", http_tokens = "required", http_put_response_hop_limit = 1 }`.
+- **Severity:** High *(Mitigated in IaC)*
+- **Current Posture:** `docs/threat-model/stride.md` specifies IMDSv2 (`HttpPutResponseHopLimit=1`) and IRSA/Pod Identity, and `infrastructure/modules/eks/main.tf` now provisions `aws_launch_template.node` enforcing `metadata_options { http_endpoint = "enabled", http_tokens = "required", http_put_response_hop_limit = 1 }` plus KMS-encrypted EBS root volumes (`CKV_AWS_79` and `CKV_AWS_341` pass Checkov `hard-fail-on`).
 - **Impact:** By default on EKS managed node groups without a custom launch template (`hop_limit = 2` and optional IMDSv1), any SSRF or RCE inside a container can query `http://169.254.169.254/latest/meta-data/iam/security-credentials/` and assume the EC2 node's IAM role (`AmazonEKSWorkerNodePolicy`, `AmazonEKS_CNI_Policy`, `AmazonEC2ContainerRegistryReadOnly`).
 - **Remediation:** Add an `aws_launch_template` resource to `infrastructure/modules/eks/main.tf` with `metadata_options { http_endpoint = "enabled", http_tokens = "required", http_put_response_hop_limit = 1 }` attached to `aws_eks_node_group.this`, and verify via Checkov `CKV_AWS_79` / `CKV_AWS_341`.
 - **Verification Command:**

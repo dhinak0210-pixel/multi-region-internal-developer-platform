@@ -26,7 +26,7 @@ AtlasIDP has completed all **local zero-cost engineering phases (Phases 1–8 & 
 | **GitHub Actions CI (`Terraform PR Validation`)** | Run `48558640499` on `main` (`workflow_dispatch`) | **PASSED** (`Terraform Format Check`, `14/14` `Terraform Validate`, and `Checkov IaC Security Scan` green; `checkov-results-sarif` artifact uploaded) |
 | **Kubernetes Manifest Security Scan** | `trivy fs --scanners misconfig,secret --severity CRITICAL,HIGH applications/mlops-service/k8s/` | **PASSED (`0` misconfigurations, `0` secrets)** |
 | **Terraform Format & Validation** | `terraform fmt -check -recursive` & `terraform validate` (`v1.9.8`) | **PASSED (`14/14` modules & environments, `0` errors)** |
-| **Terraform IaC Security Gate** | `checkov -d infrastructure --config-file security/checkov/.checkov.yaml` (`3.4.14`) | **PASSED (`690` passed, `13/13` hard-fail green, exit `0`; `43` non-hard-fail advisory)** |
+| **Terraform IaC Security Gate** | `checkov -d infrastructure --config-file security/checkov/.checkov.yaml` (`3.4.14`) | **PASSED (`725` passed, `16/16` hard-fail green, exit `0`; `43` non-hard-fail advisory)** |
 | **Helm Chart Lint & Render** | `helm lint applications/mlops-service/helm/mlops` (`v3.16.4`) | **PASSED (`1 chart(s) linted, 0 failed`)** |
 | **Kustomize Overlays** | `kubectl kustomize gitops/clusters/{mumbai,sydney}` (`v5.8.1`) | **PASSED (`MUMBAI_KUSTOMIZE_OK`, `SYDNEY_KUSTOMIZE_OK`)** |
 | **Local Docker Compose Stack** | `POSTGRES_HOST_PORT=5433 docker compose --profile mlops up -d` | **PASSED (`5/5` healthy**: `postgres`, `redis`, `prometheus`, `grafana`, `mlops-service`) |

@@ -13,15 +13,17 @@ spec:
     - list:
         elements:
           - cluster: mumbai-prod
+            overlay: mumbai
             region: ap-south-1
             server: https://eks-mumbai.atlasidp.internal
-            namespace: mlops-serving
+            namespace: mlops-production
             replicas: "4"
             prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
           - cluster: sydney-prod
+            overlay: sydney
             region: ap-southeast-2
             server: https://eks-sydney.atlasidp.internal
-            namespace: mlops-serving
+            namespace: mlops-production
             replicas: "4"
             prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
   template:
@@ -36,9 +38,9 @@ spec:
     spec:
       project: atlasidp-workloads
       source:
-        repoURL: https://github.com/atlasidp/platform-gitops.git
+        repoURL: https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform.git
         targetRevision: main
-        path: gitops/rollouts
+        path: "gitops/clusters/{{.overlay}}"
       destination:
         server: "{{.server}}"
         namespace: "{{.namespace}}"
@@ -48,7 +50,6 @@ spec:
           selfHeal: true
           allowEmpty: false
         syncOptions:
-          - CreateNamespace=true
           - PrunePropagationPolicy=foreground
           - PruneLast=true
         retry:

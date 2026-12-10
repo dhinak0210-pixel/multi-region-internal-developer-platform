@@ -30,8 +30,11 @@ hard-fail-on:
   - CKV_AWS_55   # S3 ignore public ACLs
   - CKV_AWS_56   # S3 restrict public buckets
   - CKV_AWS_145  # S3 bucket KMS encryption
-  - CKV_AWS_38   # EKS secrets encryption
-  - CKV_AWS_39   # EKS public endpoint disabled / restricted
-  - CKV_AWS_58   # EKS control plane logging
+  - CKV_AWS_37   # EKS control plane logging enabled
+  - CKV_AWS_38   # EKS public access CIDRs restricted
+  - CKV_AWS_39   # EKS public endpoint disabled
+  - CKV_AWS_58   # EKS secrets KMS encryption enabled
+  - CKV_AWS_79   # IMDSv2 required on EC2 launch templates
+  - CKV_AWS_341  # EKS node group IMDSv2 hop limit = 1
   - CKV_AWS_158  # CloudWatch log group KMS encryption
   - CKV_AWS_7    # KMS key rotation enabled

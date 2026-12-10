@@ -17,7 +17,7 @@ variable "private_subnet_ids" {
 variable "endpoint_public_access" {
   description = "Enable public API server endpoint"
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "enabled_cluster_log_types" {
@@ -36,6 +36,12 @@ variable "node_instance_types" {
   description = "EC2 instance types for the managed node group"
   type        = list(string)
   default     = ["t3.medium"]
+}
+
+variable "node_disk_size_gb" {
+  description = "Root EBS volume size (GiB) for EKS worker nodes"
+  type        = number
+  default     = 30
 }
 
 variable "desired_size" {

@@ -43,8 +43,7 @@ variable "github_allowed_refs" {
     "ref:refs/heads/main",
     "environment:dev",
     "environment:staging",
-    "environment:production",
-    "pull_request"
+    "environment:production"
   ]
 }
 

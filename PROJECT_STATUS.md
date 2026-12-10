@@ -13,7 +13,7 @@
 | **Gate 1 — Architecture & Environment** | Agent 1 (Principal Architect) | **COMPLETED** | `ENVIRONMENT_REPORT.md`, `ARCHITECTURE.md`, `docs/architecture/architecture.md`, ADRs `001`/`002`, `PROJECT_ROADMAP.md` verified |
 | **Gate 2 — Foundation & FastAPI App** | Agent 6, Agent 10 | **COMPLETED** | `ruff check` (`0` errors), `pytest -v` (`4/4` passed), `mlops-service:0.1.0` non-root Docker container built (with runtime `pip`/`ensurepip` stripped) & `trivy image --ignore-unfixed` passed (`0` fixable CVEs) |
 | **Gate 3 — Local Kubernetes (Kind)** | Agent 4, Agent 10 | **COMPLETED** | `kind-atlasidp-local` (`v1.31.2`) running `2/2` hardened pods, `helm lint` (`0` failures), `trivy fs` K8s (`0` findings), `/health`, `/ready`, `/predict`, `/metrics` verified |
-| **Gate 4 — Terraform & IaC Validation** | Agent 3, Agent 7 | **COMPLETED** | `terraform fmt -check` & `terraform validate` (`14/14` passed); Checkov `690` passed, `13/13` hard-fail green (`exit 0`, `43` non-hard-fail advisory documented) |
+| **Gate 4 — Terraform & IaC Validation** | Agent 3, Agent 7 | **COMPLETED** | `terraform fmt -check` & `terraform validate` (`14/14` passed); Checkov `725` passed, `16/16` hard-fail green (`exit 0`, `43` non-hard-fail advisory; EKS IMDSv2 & `pull_request` OIDC lock applied) |
 | **Gate 5 — Local Self-Service Portal** | Agent 5, Agent 10 | **COMPLETED** | `platform/backstage/portal/server.py` (`127.0.0.1:7007`) verified via Playwright E2E: scaffolded `fraud-scoring-api` (`18` files, Git `77248bc`, `20` catalog entities, `0` console errors, `ruff`/`helm`/`trivy` `0` findings) |
 | **Gate 6 — CI/CD & GitOps Rollouts** | Agent 6, Agent 4 | **COMPLETED** | Live GitHub Actions `MLOps Service CI/CD` (run `48561034914`: `pytest` + `docker build` + `trivy` green, AWS OIDC jobs cleanly gated) & `Terraform PR Validation` (run `48558640499`: `fmt`, `14/14` `validate`, `Checkov` green); `kubectl kustomize` (`mumbai`, `sydney`) & live Kind Argo Rollouts auto-rollback verified |
 | **Gate 7 — Security & Compliance** | Agent 7 | **COMPLETED** | `SECURITY.md`, `THREAT_MODEL.md`, `STRIDE_ANALYSIS.md`, `COMPLIANCE_REPORT.md` complete; Kyverno `v1.20.0` (`5/5` `ValidatingPolicy` `Ready`) rejected `non-compliant-test-pod.yaml` & accepted `compliant-test-pod.yaml` live |
@@ -32,7 +32,7 @@
 | Trivy Container Scan (`mlops-service:0.1.0`, `--ignore-unfixed`) | **PASSED** | `0` fixable CRITICAL/HIGH CVEs & `0` Python library CVEs (`pip`/`ensurepip` stripped), `0` secrets |
 | GitHub Actions CI (`MLOps Service CI/CD` & `Terraform PR Validation`) | **PASSED** | Live runs `48561034914` (`pytest` + `Trivy` + SARIF archive) & `48558640499` (`fmt`, `14/14` `validate`, `Checkov`) green on `dhinak0210-pixel/multi-region-internal-developer-platform` |
 | Trivy K8s Scan (`applications/mlops-service/k8s/`) | **PASSED** | `0` misconfigurations, `0` secrets |
-| Checkov Terraform Scan (`security/checkov/.checkov.yaml`) | **PASSED (exit 0)** | `690` passed, `13/13` hard-fail green (`43` advisory) |
+| Checkov Terraform Scan (`security/checkov/.checkov.yaml`) | **PASSED (exit 0)** | `725` passed, `16/16` hard-fail green (`43` advisory) |
 | Terraform Format & Validate (`14/14` modules & stacks) | **PASSED (14/14)** | Zero errors |
 | Helm Lint & Kustomize (`mumbai`, `sydney`) | **PASSED** | `0` chart failures; Kustomize `v5.8.1` clean |
 | Kyverno Live Admission Control (`v1.20.0`) | **PASSED** | Denied `non-compliant-test-pod.yaml`; accepted `compliant-test-pod.yaml` |
