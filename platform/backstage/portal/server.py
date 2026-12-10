@@ -85,6 +85,10 @@ def _load_catalog() -> list[dict[str, Any]]:
     return entities
 
 
+SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git", ".venv"}
+SKIP_SUFFIXES = {".pyc", ".pyo"}
+
+
 def _render_skeleton(values: dict[str, str], output_dir: Path) -> list[str]:
     env = Environment(
         loader=FileSystemLoader(str(SKELETON_DIR)),
@@ -99,6 +103,8 @@ def _render_skeleton(values: dict[str, str], output_dir: Path) -> list[str]:
         if not src.is_file():
             continue
         rel = src.relative_to(SKELETON_DIR)
+        if any(part in SKIP_PARTS for part in rel.parts) or src.suffix in SKIP_SUFFIXES:
+            continue
         rel_posix = rel.as_posix()
         dst = output_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -60,3 +61,33 @@ def test_cloud_scaffold_preview(monkeypatch, tmp_path: Path) -> None:
     assert body["git_commit"] == "cloud-ephemeral-preview"
     assert body["files_created"] == 18
     assert (tmp_path / "vercel-smoke-api" / "catalog-info.yaml").exists()
+
+
+def test_scaffold_skips_compiled_pyc_files(monkeypatch, tmp_path: Path) -> None:
+    skeleton_copy = tmp_path / "skeleton"
+    out_dir = tmp_path / "out"
+    shutil.copytree(unified_main.portal_module.SKELETON_DIR, skeleton_copy)
+    pyc_dir = skeleton_copy / "app" / "__pycache__"
+    pyc_dir.mkdir(parents=True, exist_ok=True)
+    # Write invalid UTF-8 bytes mimicking Vercel bytecode compilation (`0xcb` header)
+    (pyc_dir / "main.cpython-312.pyc").write_bytes(b"\xcb\x0d\x0d\x0a\x00\x00\x00\x00")
+
+    monkeypatch.setattr(unified_main.portal_module, "SKELETON_DIR", skeleton_copy)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(out_dir))
+
+    res = client.post(
+        "/api/scaffold",
+        data={
+            "service_name": "bytecode-safe-api",
+            "team_name": "mlops",
+            "environment": "production",
+            "aws_region": "ap-south-1",
+            "application_type": "inference-api",
+            "cpu_limit": "500m",
+            "memory_limit": "512Mi",
+            "deployment_strategy": "canary",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["files_created"] == 18

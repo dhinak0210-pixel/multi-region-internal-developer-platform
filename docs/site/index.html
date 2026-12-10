@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AtlasIDP — Multi-Region Self-Service Internal Developer Platform on AWS</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="badge">AtlasIDP v1.0</span>
+        <h1>AtlasIDP</h1>
+        <p class="tagline">Build once. Deploy anywhere. Recover automatically.</p>
+      </div>
+      <nav class="cta-group">
+        <a class="btn btn-primary" href="https://atlasidp-dhinak0210-pixels-projects.vercel.app" target="_blank" rel="noopener">Open Live Portal &amp; API</a>
+        <a class="btn btn-secondary" href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform" target="_blank" rel="noopener">GitHub Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="metrics-strip" aria-label="Platform key indicators">
+      <article class="metric-card">
+        <span class="metric-label">Primary / DR Regions</span>
+        <strong class="metric-value">Mumbai / Sydney</strong>
+        <span class="metric-sub">ap-south-1 Active • ap-southeast-2 Standby</span>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Availability SLO</span>
+        <strong class="metric-value">99.9%</strong>
+        <span class="metric-sub">0.1% monthly error budget • multi-window burn alerts</span>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Simulated DR Benchmark</span>
+        <strong class="metric-value">4m 45s RTO</strong>
+        <span class="metric-sub">420 ms RPO via dr-failover.sh --dry-run</span>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Security &amp; Supply Chain</span>
+        <strong class="metric-value">0 CVEs / 725 Checks</strong>
+        <span class="metric-sub">Trivy clean • Checkov 16/16 hard-fail green</span>
+      </article>
+    </section>
+
+    <div class="tabs" role="tablist" aria-label="Platform sections">
+      <button class="tab active" data-tab="architecture" role="tab" aria-selected="true">Architecture &amp; Regions</button>
+      <button class="tab" data-tab="live-api" role="tab" aria-selected="false">Live Portal &amp; API Playground</button>
+      <button class="tab" data-tab="governance" role="tab" aria-selected="false">DevSecOps &amp; GitOps</button>
+      <button class="tab" data-tab="finops" role="tab" aria-selected="false">DR &amp; FinOps Posture</button>
+    </div>
+
+    <section id="tab-architecture" class="panel active" role="tabpanel">
+      <div class="grid-2">
+        <article class="card">
+          <h2>6-Account / 3-OU AWS Landing Zone</h2>
+          <p class="muted">Account isolation enforced via AWS Organizations Service Control Policies blocking unauthorized regions, public S3 buckets, and unencrypted storage.</p>
+          <ul class="clean-list">
+            <li><strong>Management Root</strong> — Organizations governance, SCPs, billing alarms</li>
+            <li><strong>Security OU (<code>Security</code>)</strong> — Centralized CloudTrail, GuardDuty, Security Hub, AWS Config</li>
+            <li><strong>Infrastructure OU (<code>Shared Services</code>)</strong> — Backstage portal, OIDC CI/CD roles, shared ECR registry</li>
+            <li><strong>Workloads OU (<code>Development</code>, <code>Staging</code>, <code>Production</code>)</strong> — Isolated regional EKS VPCs</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h2>Active-Passive Multi-Region Topology</h2>
+          <div class="region-box region-active">
+            <h3>Primary Active — Mumbai (<code>ap-south-1</code>)</h3>
+            <p>Private EKS nodes (IMDSv2 + KMS EBS), FastAPI MLOps service, Aurora PostgreSQL Primary, DynamoDB Global Table, S3 artifacts, Prometheus + Grafana.</p>
+          </div>
+          <div class="sync-banner">S3 CRR • ECR CRR • Aurora Global Async Replication • Route 53 Health Checks</div>
+          <div class="region-box region-standby">
+            <h3>Warm Standby DR — Sydney (<code>ap-southeast-2</code>)</h3>
+            <p>Independent EKS cluster, Argo CD <code>sydney-prod</code> overlay, replicated container images &amp; model artifacts, Aurora replica ready for scripted promotion.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-live-api" class="panel" role="tabpanel">
+      <div class="grid-2">
+        <article class="card">
+          <h2>Live Backend Probe (<code>Vercel FastAPI</code>)</h2>
+          <p class="muted">Executes live CORS requests against <code>https://atlasidp-dhinak0210-pixels-projects.vercel.app</code>.</p>
+          <div class="form-row">
+            <label for="features-input">Inference Feature Vector (JSON array)</label>
+            <input id="features-input" type="text" value="[0.8, 0.5, 0.2]" />
+          </div>
+          <div class="btn-row">
+            <button id="btn-health" class="btn btn-secondary" type="button">Check /health</button>
+            <button id="btn-predict" class="btn btn-primary" type="button">Run POST /predict</button>
+            <button id="btn-catalog" class="btn btn-secondary" type="button">Load /api/catalog</button>
+          </div>
+          <pre id="api-output" class="output-box">Click a button above to query the live deployed FastAPI service.</pre>
+        </article>
+        <article class="card">
+          <h2>Self-Service Scaffolder (<code>create-mlops-service</code>)</h2>
+          <p class="muted">The live Backstage-compatible portal generates 18 repository files (FastAPI app, tests, non-root Dockerfile, Helm chart, K8s manifests, CI workflow, and <code>catalog-info.yaml</code>).</p>
+          <ul class="clean-list">
+            <li>Live Interactive UI: <a href="https://atlasidp-dhinak0210-pixels-projects.vercel.app" target="_blank" rel="noopener">atlasidp-dhinak0210-pixels-projects.vercel.app</a></li>
+            <li>Swagger OpenAPI Docs: <a href="https://atlasidp-dhinak0210-pixels-projects.vercel.app/docs" target="_blank" rel="noopener">/docs</a></li>
+            <li>Prometheus Metrics: <a href="https://atlasidp-dhinak0210-pixels-projects.vercel.app/metrics" target="_blank" rel="noopener">/metrics</a></li>
+            <li>Catalog JSON API: <a href="https://atlasidp-dhinak0210-pixels-projects.vercel.app/api/catalog" target="_blank" rel="noopener">/api/catalog</a></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-governance" class="panel" role="tabpanel">
+      <div class="grid-2">
+        <article class="card">
+          <h2>GitOps Progressive Delivery</h2>
+          <ul class="clean-list">
+            <li><strong>Zero-Secret GitHub Actions OIDC</strong> — <code>id-token: write</code> replaces long-lived AWS keys, with manual approval required on the <code>production</code> GitHub Environment.</li>
+            <li><strong>Argo CD ApplicationSet</strong> — Syncs deterministic Kustomize overlays for <code>mumbai</code> and <code>sydney</code>.</li>
+            <li><strong>Argo Rollouts Canary</strong> — Automated <code>20% -&gt; 50% -&gt; 100%</code> rollout gated by Prometheus <code>AnalysisTemplate</code> (<code>&gt;= 99.5%</code> success rate, <code>&lt;= 350 ms</code> p95 latency) with automatic abort &amp; rollback verified in Kind.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h2>Policy-as-Code &amp; Security Controls</h2>
+          <ul class="clean-list">
+            <li><strong>Checkov Terraform Gate</strong> — 725 checks passed, 16/16 hard-fail rules enforced (`CKV_AWS_79` IMDSv2, KMS, encryption, logging).</li>
+            <li><strong>Kyverno v1.20.0 Admission</strong> — Enforces non-root UID, disallowed privilege escalation, CPU/memory limits, approved ECR registry, banned <code>:latest</code> tag.</li>
+            <li><strong>GitHub Governance</strong> — Secret Scanning, Push Protection, Dependabot (<code>0</code> open alerts), Trivy + Checkov SARIF Code Scanning, <code>CODEOWNERS</code>, and <code>main</code> branch protection.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-finops" class="panel" role="tabpanel">
+      <div class="grid-2">
+        <article class="card">
+          <h2>Cost-Controlled Engineering Posture</h2>
+          <ul class="clean-list">
+            <li><strong>Current AWS Spend</strong> — <strong>$0.00</strong> (zero-cost local verification completed first; cloud provisioning stays explicitly gated).</li>
+            <li><strong>Temporary 4-Hour DR Drill</strong> — Estimated <strong>$1.14 – $2.78</strong> followed by automated <code>terraform destroy</code>.</li>
+            <li><strong>Full Production Estimate</strong> — <strong>~$2,206 / month</strong> dual-region sizing (Mumbai active + Sydney warm standby) with Graviton/Spot optimization &amp; VPC endpoints.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h2>Portfolio Deliverables &amp; Runbooks</h2>
+          <ul class="clean-list">
+            <li><a href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/blob/main/docs/architecture/architecture.md" target="_blank" rel="noopener">System Architecture &amp; Diagrams</a></li>
+            <li><a href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/blob/main/RELEASE_REPORT.md" target="_blank" rel="noopener">Final QA &amp; Release Report</a></li>
+            <li><a href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/blob/main/DR_TEST_REPORT.md" target="_blank" rel="noopener">DR Test Report &amp; Failover Script</a></li>
+            <li><a href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/blob/main/STRIDE_ANALYSIS.md" target="_blank" rel="noopener">STRIDE Threat Model &amp; Mitigations</a></li>
+            <li><a href="https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/tree/main/docs/runbooks" target="_blank" rel="noopener">5 SRE Incident Runbooks</a></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>AtlasIDP Portfolio Showcase • Maintained by <a href="https://github.com/dhinak0210-pixel" target="_blank" rel="noopener">@dhinak0210-pixel</a></p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
