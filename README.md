@@ -6,10 +6,11 @@
 [![Terraform PR Validation](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/terraform-pr.yml/badge.svg)](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/terraform-pr.yml)
 [![Deploy AtlasIDP Portfolio to GitHub Pages](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/pages.yml/badge.svg)](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/pages.yml)
 
-**Live Self-Service Portal & MLOps API**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
+**Live AWS Public Endpoint (Sydney `ap-southeast-2`, Always Free Lambda)**: https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws/  
+**Live Self-Service Portal & MLOps API (Vercel Hobby)**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
 **Live Architecture & Portfolio Site (GitHub Pages)**: https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/  
 **Public Repository**: https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform  
-**Project Status**: 100% of Zero-Cost Local, Live Public Web Apps (`$0.00`), CI/CD, GitHub Security Governance & Portfolio Deliverables Complete (Live Multi-Region AWS Phase 9+ gated on `aws login` & cost approval — see [PROJECT_STATUS.md](PROJECT_STATUS.md)).
+**Project Status**: 100% of Zero-Cost Local, Live Public Web Apps (`$0.00`), CI/CD, GitHub Security Governance & AWS Always-Free Lambda Portal Complete (AWS Scope A Backend verified; Paid Multi-Region EKS/Aurora Phase 9 gated on explicit Scope B/C cost approval — see [PROJECT_STATUS.md](PROJECT_STATUS.md)).
 
 AtlasIDP is an enterprise-grade Internal Developer Platform (IDP) that enables engineering teams to self-service, deploy, observe, and recover MLOps services across multiple AWS regions (`ap-south-1` Mumbai active primary, `ap-southeast-2` Sydney warm standby) with automated security guardrails, GitOps progressive delivery, and FinOps cost governance.
 

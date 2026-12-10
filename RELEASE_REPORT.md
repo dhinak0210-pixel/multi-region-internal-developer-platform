@@ -1,7 +1,8 @@
 # RELEASE_REPORT.md — AtlasIDP Final QA & Release Verification
 
-**Release Tag / Baseline**: Public Portfolio Release v1.0.3 (`2026-12-10`)  
-**Live Portal & MLOps API**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
+**Release Tag / Baseline**: Public Portfolio Release v1.0.4 (`2026-12-10`)  
+**Live AWS Public Endpoint (Sydney Lambda)**: https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws/  
+**Live Portal & MLOps API (Vercel)**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
 **Live Portfolio Showcase (GitHub Pages)**: https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/  
 **Public Repository**: https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform  
 **Release Owner**: Agent 10 (QA & Release Engineer) + Agent 1 (Principal Architect)
@@ -23,7 +24,8 @@ AtlasIDP has completed all **local zero-cost engineering phases (Phases 1–8 & 
 | :--- | :--- | :--- |
 | **Python Lint (`main.py` + `app` + `tests` + `portal`)** | `ruff check` (`0.17.6`) | **PASSED** (`All checks passed!`, `0` errors) |
 | **FastAPI Unit & Unified Portal Tests** | `applications/mlops-service/.venv/bin/pytest -v applications/mlops-service/tests tests/test_unified_portal.py` | **PASSED (`7/7`)** (`mlops-service` + unified portal/MLOps routes + `.pyc` skip + cloud scaffold preview) |
-| **Live Public Websites (Vercel + GitHub Pages)** | Chrome DevTools E2E + `curl` + Pages run `48574473323` (`b630c8d`) | **PASSED** (`HTTP 200` on both `atlasidp-dhinak0210-pixels-projects.vercel.app` & `dhinak0210-pixel.github.io/multi-region-internal-developer-platform/`, CORS `/predict` `[200]`, live `/api/scaffold` `18` files) |
+| **Live AWS Always-Free Endpoint (`ap-southeast-2`)** | `platform/terraform/aws-free-lambda-portal` + `curl` | **PASSED** (`https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws/` `HTTP 200` on `/`, `/docs`, `/health`, `/ready`, `/predict`, `/api/scaffold` `18` files, `/metrics`) |
+| **Live Public Websites (Vercel + GitHub Pages)** | Chrome DevTools E2E + `curl` + Pages run `48576890726` (`09dcf3f`) | **PASSED** (`HTTP 200` on both, `0` console errors, CORS `/predict` `[200]`, live `/api/scaffold` `18` files) |
 | **Backstage Template Skeleton Tests** | Jinja2 render (`18` files) + `pytest` + `ruff` + `helm lint` + `trivy` | **PASSED (`7/7` pytest, `0` Ruff/Helm/Trivy findings)** |
 | **Container Build & CVE Scan** | `docker build` + `trivy image --ignore-unfixed --exit-code 1` (`0.77.0`) | **PASSED (`0` fixable CRITICAL/HIGH CVEs, `0` Python library CVEs with `pip`/`ensurepip` stripped, `0` secrets)** |
 | **GitHub Actions CI (`MLOps Service CI/CD`)** | Run `48569936237` on Public `main` | **PASSED** (`Unit Tests` + `Docker Build & Trivy Scan` green; Trivy SARIF uploaded to GitHub Code Scanning with `0` alerts; AWS OIDC jobs cleanly skipped while unconfigured) |

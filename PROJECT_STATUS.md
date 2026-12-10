@@ -1,9 +1,10 @@
 # PROJECT_STATUS.md — AtlasIDP Live Engineering Tracker
 
-**Last Updated**: 2026-12-10T21:08:00+05:30  
-**Current Phase**: Project Delivered (`100%` Local, Live Vercel + GitHub Pages URLs, GitHub Security Governance & AWS Scope A Backend/S3/Budgets Verified; AWS EKS/Aurora Multi-Region Gate 9 Awaiting Scope B/C Approval)  
-**Live Portal & MLOps API**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
-**Live Portfolio Site**: https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/  
+**Last Updated**: 2026-12-10T21:30:00+05:30  
+**Current Phase**: Project Delivered (`100%` Local, Live AWS Lambda + Vercel + GitHub Pages Public URLs, GitHub Security Governance & AWS Scope A Backend Verified; Paid EKS/Aurora Multi-Region Gate 9 Awaiting Scope B/C Approval)  
+**Live AWS Public Endpoint (Sydney Lambda)**: https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws/  
+**Live Portal & MLOps API (Vercel)**: https://atlasidp-dhinak0210-pixels-projects.vercel.app  
+**Live Portfolio Site (GitHub Pages)**: https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/  
 **Public Repository**: https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform  
 **Overall Progress**: **97% (`100%` Zero-Cost Portfolio, Live Web Apps, GitHub Governance & AWS Scope A Verified; Multi-Region AWS EKS/DR Gate 9 Requires Explicit Scope B/C Spend Approval)**
 
@@ -41,7 +42,7 @@
 | Kyverno Live Admission Control (`v1.20.0`) | **PASSED** | Denied `non-compliant-test-pod.yaml`; accepted `compliant-test-pod.yaml` |
 | Argo Rollouts Live Canary & Auto-Rollback | **PASSED** | `RolloutAborted` on `v0.2.0` failure; rolled back to `v0.1.0` |
 | Prometheus Burn-Rate Alert Simulation | **PASSED** | `MLOpsAPISLOBurnRateCritical` reached `firing` |
-| Live AWS Scope A (`ap-southeast-2`, `319698060219`) | **PASSED** | `backend-bootstrap` (`10` added), `atlasidp-monthly-budget` (`$2/mo`), `phase1-test-bucket` applied/verified/destroyed (`7` destroyed), public S3 ACL denied, `ap-south-1` SCP `p-1gyd30e0` deny verified |
+| Live AWS Scope A + Free Lambda URL (`ap-southeast-2`, `319698060219`) | **PASSED** | `backend-bootstrap` (`10` added), `atlasidp-monthly-budget` (`$2/mo`), `phase1-test-bucket` applied/verified/destroyed (`7` destroyed), public S3 ACL denied, `ap-south-1` SCP `p-1gyd30e0` deny verified, AND `aws-free-lambda-portal` live (`https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws/`, `/health` `ap-southeast-2`, `/predict` `200`, `/api/scaffold` `18` files) |
 | Playwright E2E (Grafana `:3000` & Portal `:7007`) | **PASSED** | Dashboard rendered (`100%` Availability); Portal scaffolded `fraud-scoring-api` (`0` console errors) |
 
 ---

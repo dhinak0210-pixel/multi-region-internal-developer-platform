@@ -15,5 +15,6 @@
 /docs
 /tests
 /docker-compose.yml
+/lambda_handler.py
 /*.md
 /*.sarif

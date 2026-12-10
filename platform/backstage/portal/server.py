@@ -16,7 +16,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import uvicorn
 import yaml
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -35,7 +34,7 @@ GITHUB_PAGES_URL = "https://dhinak0210-pixel.github.io/multi-region-internal-dev
 
 def _is_cloud_runtime() -> bool:
     """Return True when running in a stateless PaaS container/serverless environment."""
-    return bool(os.getenv("VERCEL") or os.getenv("RENDER"))
+    return bool(os.getenv("VERCEL") or os.getenv("RENDER") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
 
 def _get_output_base() -> Path:
@@ -375,5 +374,7 @@ def portal_home(request: Request) -> str:
 
 
 if __name__ == "__main__":
+    import uvicorn
+
     port = int(os.getenv("PORT", "7007"))
     uvicorn.run(app, host="127.0.0.1", port=port)

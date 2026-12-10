@@ -23,3 +23,5 @@ dist/
 *.sarif
 .playwright-mcp/
 generated-services/
+platform/terraform/**/dist/
+*.zip
