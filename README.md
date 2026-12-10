@@ -2,6 +2,12 @@
 
 > **Build once. Deploy anywhere. Recover automatically.**
 
+[![MLOps Service CI/CD](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/mlops-ci.yml/badge.svg)](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/mlops-ci.yml)
+[![Terraform PR Validation](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/terraform-pr.yml/badge.svg)](https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform/actions/workflows/terraform-pr.yml)
+
+**Public Repository**: https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform  
+**Project Status**: 100% of Zero-Cost Local, CI/CD, GitHub Security Governance & Portfolio Deliverables Complete (`$0.00` actual AWS spend; Live Multi-Region AWS Phase 9+ gated on `aws login` & cost approval — see [PROJECT_STATUS.md](PROJECT_STATUS.md)).
+
 AtlasIDP is an enterprise-grade Internal Developer Platform (IDP) that enables engineering teams to self-service, deploy, observe, and recover MLOps services across multiple AWS regions (`ap-south-1` Mumbai active primary, `ap-southeast-2` Sydney warm standby) with automated security guardrails, GitOps progressive delivery, and FinOps cost governance.
 
 ---

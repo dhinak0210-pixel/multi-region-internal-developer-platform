@@ -56,9 +56,9 @@
 
 ## 4. Repository & Local Cluster State
 
-- **Git Repository**: Initialized on `main` with `origin` configured (`https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform.git`, Private); `gh auth` authenticated as `dhinak0210-pixel` (system `keyring`), synced with `origin/main` and verified green on GitHub Actions (`48561034914`, `48558640499`).
-- **Kind Cluster**: `atlasidp-local` (`kindest/node:v1.31.2`) is **Running** (`Ready` single control-plane node) with `kyverno-admission-controller` (`v1.20.0`, `5/5` `ValidatingPolicy` `READY`), `argo-rollouts`, and `2/2` `mlops-service` replicas (`1/1 Running`).
-- **Local Services**: `docker-compose.yml` (`postgres`, `redis`, `prometheus`, `grafana`, `mlops-service`) healthy + AtlasIDP Developer Portal active on `127.0.0.1:7007`.
+- **Git Repository**: Publicly published on `main` at https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform (`origin` configured); `gh auth` authenticated as `dhinak0210-pixel` (system `keyring`), live CI + Code Scanning verified green (`48569936237`, `48569945008`), and local Kind/Compose containers torn down cleanly after E2E demo verification (`$0.00` AWS spend).
+- **Kind Cluster**: `atlasidp-local` (`kindest/node:v1.31.2`) verified live (`kyverno-admission-controller` `v1.20.0` `5/5` `ValidatingPolicy` `READY`, `argo-rollouts`, and `2/2` `mlops-service` pods) and torn down cleanly to free host RAM (reproducible via [README.md](README.md)).
+- **Local Services**: `docker-compose.yml` (`postgres`, `redis`, `prometheus`, `grafana`, `mlops-service`) & Developer Portal ([server.py](platform/backstage/portal/server.py) on `:7007`) verified live end-to-end and stopped cleanly to reclaim host memory.
 - **AWS CLI Authentication**: **Not authenticated** (`default` has no credentials; `next-big-thing` login session expired — requires `aws login`).
 
 ---

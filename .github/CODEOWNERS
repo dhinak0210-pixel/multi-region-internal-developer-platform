@@ -1,0 +1,6 @@
+# AtlasIDP Code Ownership for Protected Security & Platform Paths
+*                       @dhinak0210-pixel
+/security/**            @dhinak0210-pixel
+/.github/workflows/**   @dhinak0210-pixel
+/infrastructure/modules/iam/** @dhinak0210-pixel
+/docs/dr-reports/**     @dhinak0210-pixel
