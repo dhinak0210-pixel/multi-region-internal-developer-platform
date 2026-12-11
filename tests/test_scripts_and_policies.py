@@ -59,7 +59,12 @@ def test_rollout_ports_probes_services_ingress_and_hardening() -> None:
 
 
 def test_no_local_file_uri_leaks_in_docs() -> None:
-    md_files = list(REPO_ROOT.glob("*.md")) + list((REPO_ROOT / "docs").rglob("*.md"))
+    skip_dirs = {".venv", ".git", "generated-services", "node_modules"}
+    md_files = [
+        p
+        for p in REPO_ROOT.rglob("*.md")
+        if not any(part in skip_dirs for part in p.relative_to(REPO_ROOT).parts)
+    ]
     for md in md_files:
         text = md.read_text(encoding="utf-8")
         assert "file:///home/" not in text and "](file://" not in text, f"Unexpected local file:// link in {md}"

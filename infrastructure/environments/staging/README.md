@@ -13,7 +13,7 @@ Bounded non-production environment wiring together VPCs, private EKS clusters (`
 | KMS / S3 / ECR / CloudWatch / FIS | Drill traffic | ~\$0.15 | ~\$20.00 |
 | **Estimated Total** | **Dual-region staging drill** | **~\$4.00 / 4-hr drill** | **~\$701.00 / month** |
 
-> **Cost Guardrail**: Always tear down immediately after completing staging DR/FIS verification using [`scripts/teardown.sh`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/scripts/teardown.sh).
+> **Cost Guardrail**: Always tear down immediately after completing staging DR/FIS verification using [scripts/teardown.sh](../../../scripts/teardown.sh).
 
 ## Quick Validation (Zero Cloud Cost)
 
