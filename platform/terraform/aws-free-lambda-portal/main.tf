@@ -83,8 +83,9 @@ resource "aws_lambda_function" "portal_api" {
 
   environment {
     variables = {
-      SERVICE_NAME           = "mlops-service"
-      ATLASIDP_DEPLOY_TARGET = "aws-lambda-free"
+      SERVICE_NAME             = "mlops-service"
+      ATLASIDP_DEPLOY_TARGET   = "aws-lambda-free"
+      ATLASIDP_ALLOW_DEMO_MODE = "true"
     }
   }
 
