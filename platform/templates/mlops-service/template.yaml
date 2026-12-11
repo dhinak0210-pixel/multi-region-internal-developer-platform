@@ -54,10 +54,24 @@ spec:
           title: CPU Limit
           type: string
           default: 500m
+          pattern: "^([1-9]\\d{2,3}m|[1-4](\\.\\d{1,3})?|0\\.[1-9]\\d{0,2})$"
+          description: Kubernetes CPU limit (100m to 4000m or whole/decimal cores 1 to 4, e.g., 250m, 500m, 1, 2, 4).
         memory_limit:
           title: Memory Limit
           type: string
           default: 512Mi
+          pattern: "^\\d+(?:\\.\\d+)?(Mi|Gi)$"
+          description: Kubernetes memory limit using binary units Mi or Gi only (128Mi to 8192Mi / 8Gi, e.g., 128Mi, 512Mi, 2Gi).
+        cpu_request:
+          title: CPU Request (Optional)
+          type: string
+          pattern: "^([1-9]\\d{2,3}m|[1-4](\\.\\d{1,3})?|0\\.[1-9]\\d{0,2})?$"
+          description: Optional Kubernetes CPU request (same syntax as CPU Limit; must be <= cpu_limit and >= 100m). Defaults to 50% of cpu_limit (floored at 100m).
+        memory_request:
+          title: Memory Request (Optional)
+          type: string
+          pattern: "^(\\d+(?:\\.\\d+)?(Mi|Gi))?$"
+          description: Optional Kubernetes memory request using Mi or Gi (must be <= memory_limit and >= 128Mi). Defaults to 50% of memory_limit (floored at 128Mi).
         deployment_strategy:
           title: Deployment Strategy
           type: string
@@ -127,6 +141,8 @@ spec:
           application_type: ${{ parameters.application_type }}
           cpu_limit: ${{ parameters.cpu_limit }}
           memory_limit: ${{ parameters.memory_limit }}
+          cpu_request: ${{ parameters.cpu_request }}
+          memory_request: ${{ parameters.memory_request }}
           deployment_strategy: ${{ parameters.deployment_strategy }}
           enable_s3_bucket: ${{ parameters.enable_s3_bucket }}
           s3_noncurrent_expiration_days: ${{ parameters.s3_noncurrent_expiration_days }}

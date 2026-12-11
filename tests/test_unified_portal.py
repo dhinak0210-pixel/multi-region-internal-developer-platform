@@ -19,6 +19,13 @@ client = TestClient(unified_main.app)
 
 def test_portal_and_mlops_routes(monkeypatch) -> None:
     unified_main.portal_module._reset_rate_limiter()
+    monkeypatch.delenv("ATLASIDP_ALLOW_DEMO_MODE", raising=False)
+    monkeypatch.setenv(
+        "ATLASIDP_RBAC_TOKENS_JSON",
+        '{"test-admin-tok":{"subject":"ci-admin","roles":["developer","platform-admin"]}}',
+    )
+    auth_hdrs = {"Authorization": "Bearer test-admin-tok"}
+
     home = client.get("/")
     assert home.status_code == 200
     assert '<meta name="viewport"' in home.text
@@ -48,8 +55,12 @@ def test_portal_and_mlops_routes(monkeypatch) -> None:
 
     catalog = client.get("/api/catalog").json()
     assert catalog["count"] >= 1
+    assert catalog["catalog_state"] in {"LIVE", "STALE", "UNAVAILABLE", "STATIC"}
 
-    pred = client.post("/predict", json={"features": [0.8, 0.5, 0.2]})
+    # Anonymous /predict must be rejected cleanly
+    assert client.post("/predict", json={"features": [0.8, 0.5, 0.2]}).status_code == 401
+
+    pred = client.post("/predict", json={"features": [0.8, 0.5, 0.2]}, headers=auth_hdrs)
     assert pred.status_code == 200
     assert 0.0 <= pred.json()["prediction"] <= 1.0
 
@@ -61,9 +72,14 @@ def test_portal_and_mlops_routes(monkeypatch) -> None:
 def test_cloud_scaffold_preview(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(tmp_path))
+    monkeypatch.setenv(
+        "ATLASIDP_RBAC_TOKENS_JSON",
+        '{"test-admin-tok":{"subject":"ci-admin","roles":["developer","platform-admin"]}}',
+    )
 
     res = client.post(
         "/api/scaffold",
+        headers={"Authorization": "Bearer test-admin-tok"},
         data={
             "service_name": "vercel-smoke-api",
             "team_name": "mlops",
@@ -99,9 +115,14 @@ def test_scaffold_skips_compiled_pyc_files(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(unified_main.portal_module, "SKELETON_DIR", skeleton_copy)
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(out_dir))
+    monkeypatch.setenv(
+        "ATLASIDP_RBAC_TOKENS_JSON",
+        '{"test-admin-tok":{"subject":"ci-admin","roles":["developer","platform-admin"]}}',
+    )
 
     res = client.post(
         "/api/scaffold",
+        headers={"Authorization": "Bearer test-admin-tok"},
         data={
             "service_name": "bytecode-safe-api",
             "team_name": "mlops",

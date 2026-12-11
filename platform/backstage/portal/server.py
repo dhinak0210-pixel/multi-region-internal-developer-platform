@@ -8,25 +8,32 @@ and scaffolds real MLOps services from `platform/templates/mlops-service/skeleto
 
 from __future__ import annotations
 
-import hmac
 import html
 import io
-import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import zipfile
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-import yaml
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import Environment, FileSystemLoader
+from starlette.datastructures import FormData
+
+PORTAL_DIR = Path(__file__).resolve().parent
+if str(PORTAL_DIR) not in sys.path:
+    sys.path.insert(0, str(PORTAL_DIR))
+
+import live_catalog
+import oidc_auth
+import resource_limits
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_DIR = REPO_ROOT / "platform" / "templates" / "mlops-service"
@@ -135,118 +142,42 @@ def _enforce_rate_limit(request: Request) -> None:
 
 
 def _load_rbac_tokens() -> dict[str, dict[str, Any]]:
-    """Load configured Bearer/API-key principals and roles from env vars."""
-    tokens: dict[str, dict[str, Any]] = {}
-    single_token = os.getenv("ATLASIDP_API_TOKEN", "").strip()
-    if single_token:
-        roles = [r.strip() for r in os.getenv("ATLASIDP_API_ROLES", "developer,platform-admin").split(",") if r.strip()]
-        tokens[single_token] = {"subject": "api-token-user", "roles": set(roles)}
-    raw_json = os.getenv("ATLASIDP_RBAC_TOKENS_JSON", "").strip()
-    if raw_json:
-        try:
-            parsed = json.loads(raw_json)
-            if isinstance(parsed, dict):
-                for tok, meta in parsed.items():
-                    if isinstance(meta, dict):
-                        roles = set(meta.get("roles", ["developer"]))
-                        tokens[str(tok)] = {"subject": str(meta.get("subject", "token-user")), "roles": roles}
-        except json.JSONDecodeError:
-            pass
-    return tokens
+    """Delegate RBAC static token loading to oidc_auth."""
+    return oidc_auth._load_rbac_tokens()
 
 
 def _auth_mode() -> str:
-    configured = bool(_load_rbac_tokens())
-    explicit = os.getenv("ATLASIDP_AUTH_MODE", "").strip().lower()
-    if configured or explicit == "enforced":
-        return "enforced"
-    return "demo-open"
+    return str(oidc_auth.auth_mode_status()["mode"])
 
 
-def _extract_token(request: Request) -> str:
-    auth_header = request.headers.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        return auth_header[7:].strip()
-    return request.headers.get("x-api-key", "").strip()
+def _scaffold_base_roles() -> set[str]:
+    raw = os.getenv("ATLASIDP_SCAFFOLD_ROLES", "developer,platform-admin")
+    roles = {r.strip() for r in raw.split(",") if r.strip()}
+    return roles or {"developer", "platform-admin"}
 
 
-def _authenticate(request: Request, *, enforce: bool) -> dict[str, Any]:
-    tokens = _load_rbac_tokens()
-    if not tokens:
-        if os.getenv("ATLASIDP_AUTH_MODE", "").strip().lower() == "enforced" and enforce:
-            raise HTTPException(
-                status_code=503,
-                detail="Authentication is enforced but no ATLASIDP_API_TOKEN or ATLASIDP_RBAC_TOKENS_JSON is configured.",
-            )
-        return {"subject": "anonymous-demo", "roles": {"developer", "platform-admin"}, "authenticated": False}
-
-    presented = _extract_token(request)
-    if not presented:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing credentials. Supply 'Authorization: Bearer <token>' or 'X-API-Key'.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    for expected, principal in tokens.items():
-        if hmac.compare_digest(presented, expected):
-            return {"subject": principal["subject"], "roles": principal["roles"], "authenticated": True}
-
-    raise HTTPException(
-        status_code=401,
-        detail="Invalid API token.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+def _predict_roles() -> set[str]:
+    raw = os.getenv("ATLASIDP_PREDICT_ROLES", "developer,platform-admin,mlops-operator")
+    roles = {r.strip() for r in raw.split(",") if r.strip()}
+    return roles or {"developer", "platform-admin", "mlops-operator"}
 
 
 def require_scaffold_access(request: Request) -> dict[str, Any]:
-    """Authenticate /api/scaffold callers when token auth or enforced mode is enabled."""
-    return _authenticate(request, enforce=True)
+    """Authenticate /api/scaffold callers via OIDC JWT, session cookie, or RBAC token."""
+    return oidc_auth.authenticate_request(request, required_roles=_scaffold_base_roles())
 
 
 def require_predict_access(request: Request) -> dict[str, Any]:
-    """Authenticate /predict callers when explicit predict auth or enforced mode is enabled."""
-    require_predict = _parse_bool(os.getenv("ATLASIDP_REQUIRE_AUTH_PREDICT", "false"), "ATLASIDP_REQUIRE_AUTH_PREDICT")
-    if require_predict or _load_rbac_tokens():
-        return _authenticate(request, enforce=True)
-    return {"subject": "anonymous-demo", "roles": {"developer"}, "authenticated": False}
+    """Authenticate /predict callers via OIDC JWT, session cookie, or RBAC token."""
+    return oidc_auth.authenticate_request(request, required_roles=_predict_roles())
 
 
-app = FastAPI(title="AtlasIDP Developer Portal", version="1.0.0")
+app = FastAPI(title="AtlasIDP Developer Portal", version="1.1.0")
 
 
-def _load_catalog() -> list[dict[str, Any]]:
-    entities: list[dict[str, Any]] = []
-    seen_names: set[str] = set()
-
-    def _append_doc(doc: Any) -> None:
-        if not isinstance(doc, dict):
-            return
-        name = str(doc.get("metadata", {}).get("name", ""))
-        key = f"{doc.get('kind', '')}:{name}"
-        if key in seen_names:
-            return
-        seen_names.add(key)
-        entities.append(doc)
-
-    if CATALOG_ENTITIES_PATH.exists():
-        with CATALOG_ENTITIES_PATH.open("r", encoding="utf-8") as fh:
-            for doc in yaml.safe_load_all(fh):
-                _append_doc(doc)
-    if REF_COMPONENT_PATH.exists():
-        with REF_COMPONENT_PATH.open("r", encoding="utf-8") as fh:
-            _append_doc(yaml.safe_load(fh))
-
-    search_roots = [DEFAULT_OUTPUT_BASE]
-    runtime_base = _get_output_base()
-    if runtime_base != DEFAULT_OUTPUT_BASE:
-        search_roots.append(runtime_base)
-    for base in search_roots:
-        if not base.exists():
-            continue
-        for cat_file in sorted(base.glob("*/catalog-info.yaml")):
-            with cat_file.open("r", encoding="utf-8") as fh:
-                _append_doc(yaml.safe_load(fh))
-    return entities
+def _load_catalog() -> dict[str, Any]:
+    """Build live developer catalog combining static YAML metadata and live cluster/Prometheus integrations."""
+    return live_catalog.build_live_catalog()
 
 
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git", ".venv"}
@@ -307,29 +238,89 @@ def favicon() -> Response:
 
 
 @app.get("/healthcheck")
-def healthcheck() -> dict[str, str]:
-    """Portal liveness endpoint."""
+def healthcheck() -> dict[str, Any]:
+    """Portal liveness and non-sensitive authentication status endpoint."""
     env_name = _portal_environment()
-    return {"status": "ok", "portal": env_name, "environment": env_name, "auth_mode": _auth_mode()}
+    auth_info = oidc_auth.auth_mode_status()
+    return {
+        "status": "ok",
+        "portal": env_name,
+        "environment": env_name,
+        "auth_mode": auth_info["mode"],
+        "production_mode": auth_info["production_mode"],
+        "oidc_configured": auth_info["oidc_configured"],
+    }
+
+
+@app.get("/auth/login", name="auth_login")
+def auth_login(request: Request) -> Response:
+    """Redirect browser user to Keycloak OIDC Authorization Endpoint with PKCE."""
+    return oidc_auth.build_login_redirect(request)
+
+
+@app.get("/auth/callback", name="auth_callback")
+def auth_callback(request: Request) -> Response:
+    """Exchange OIDC authorization code for verified tokens and establish HttpOnly session."""
+    return oidc_auth.handle_oidc_callback(request)
+
+
+@app.api_route("/auth/logout", methods=["GET", "POST"], name="auth_logout")
+def auth_logout(request: Request) -> Response:
+    """Terminate local OIDC session and optionally trigger IdP RP-initiated logout."""
+    return oidc_auth.handle_logout(request)
+
+
+@app.get("/auth/me")
+def auth_me(request: Request) -> JSONResponse:
+    """Return current authenticated caller identity, roles, and auth posture (never leaks tokens)."""
+    return JSONResponse(oidc_auth.resolve_optional_principal(request))
 
 
 @app.get("/api/catalog")
-def get_catalog() -> JSONResponse:
-    """Return all registered catalog entities."""
-    entities = _load_catalog()
-    return JSONResponse({"count": len(entities), "entities": entities})
+def get_catalog(strict: bool = False) -> JSONResponse:
+    """Return developer catalog combining static YAML metadata and live runtime telemetry."""
+    catalog = _load_catalog()
+    if strict:
+        configured = [v for v in catalog["integrations"].values() if v.get("configured")]
+        if configured and all(v.get("state") == live_catalog.STATE_UNAVAILABLE for v in configured):
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "All configured live catalog integrations are currently unavailable.",
+                    **catalog,
+                },
+            )
+    return JSONResponse(catalog)
+
+
+@app.get("/api/catalog/{entity_name}")
+def get_catalog_entity(entity_name: str) -> JSONResponse:
+    """Return live status and metadata for a single catalog entity."""
+    catalog = _load_catalog()
+    for ent in catalog["entities"]:
+        if (ent.get("metadata") or {}).get("name") == entity_name:
+            return JSONResponse(ent)
+    raise HTTPException(status_code=404, detail=f"Catalog entity '{entity_name}' not found")
+
+
+async def _raw_scaffold_form(request: Request) -> FormData:
+    """Expose raw parsed form fields so explicit empty strings (`\"\"`) trigger validation errors."""
+    return await request.form()
 
 
 @app.post("/api/scaffold")
 def scaffold_service(
     request: Request,
+    raw_form: Annotated[FormData, Depends(_raw_scaffold_form)],
     service_name: str = Form(...),
     team_name: str = Form("mlops"),
     environment: str = Form("dev"),
     aws_region: str = Form("ap-south-1"),
     application_type: str = Form("inference-api"),
-    cpu_limit: str = Form("500m"),
-    memory_limit: str = Form("512Mi"),
+    cpu_limit: str = Form(resource_limits.DEFAULT_CPU_LIMIT),
+    memory_limit: str = Form(resource_limits.DEFAULT_MEMORY_LIMIT),
+    cpu_request: str | None = Form(None),
+    memory_request: str | None = Form(None),
     deployment_strategy: str = Form("canary"),
     enable_s3_bucket: str = Form("true"),
     s3_noncurrent_expiration_days: int = Form(90),
@@ -361,10 +352,15 @@ def scaffold_service(
             status_code=400,
             detail="Invalid environment: allowed values are dev, staging, production",
         )
-    if environment == "production" and principal.get("authenticated") and "platform-admin" not in principal.get("roles", set()):
+    if (
+        environment == "production"
+        and "platform-admin" not in principal.get("roles", set())
+        and (principal.get("authenticated") or not oidc_auth.is_demo_open_allowed())
+    ):
         raise HTTPException(
             status_code=403,
             detail="RBAC denied: 'platform-admin' role required to scaffold production services.",
+            headers={"X-Auth-Error": "FORBIDDEN_ROLE"},
         )
     if aws_region not in VALID_AWS_REGIONS:
         raise HTTPException(
@@ -409,6 +405,27 @@ def scaffold_service(
     git_enabled = _parse_bool(init_git, "init_git")
     terraform_enabled = s3_enabled or ecr_enabled or iam_enabled
 
+    raw_cpu_limit = raw_form.get("cpu_limit", cpu_limit)
+    raw_memory_limit = raw_form.get("memory_limit", memory_limit)
+    raw_cpu_request = raw_form.get("cpu_request", cpu_request)
+    raw_memory_request = raw_form.get("memory_request", memory_request)
+
+    computed_resources = resource_limits.resolve_compute_resources(
+        cpu_limit=raw_cpu_limit if isinstance(raw_cpu_limit, str) else "",
+        memory_limit=raw_memory_limit if isinstance(raw_memory_limit, str) else "",
+        cpu_request=(
+            raw_cpu_request
+            if raw_cpu_request is None or isinstance(raw_cpu_request, str)
+            else ""
+        ),
+        memory_request=(
+            raw_memory_request
+            if raw_memory_request is None or isinstance(raw_memory_request, str)
+            else ""
+        ),
+        environment=environment,
+    )
+
     output_base = _get_output_base()
     output_dir = output_base / service_name
     if output_dir.exists() and not overwrite_enabled:
@@ -425,8 +442,14 @@ def scaffold_service(
         "environment": environment,
         "aws_region": aws_region,
         "application_type": application_type,
-        "cpu_limit": cpu_limit,
-        "memory_limit": memory_limit,
+        "cpu_limit": computed_resources["cpu_limit"],
+        "memory_limit": computed_resources["memory_limit"],
+        "cpu_request": computed_resources["cpu_request"],
+        "memory_request": computed_resources["memory_request"],
+        "quota_requests_cpu": computed_resources["quota_requests_cpu"],
+        "quota_limits_cpu": computed_resources["quota_limits_cpu"],
+        "quota_requests_memory": computed_resources["quota_requests_memory"],
+        "quota_limits_memory": computed_resources["quota_limits_memory"],
         "deployment_strategy": deployment_strategy,
         "enable_s3_bucket": s3_enabled,
         "s3_noncurrent_expiration_days": s3_noncurrent_expiration_days,
@@ -482,6 +505,12 @@ def scaffold_service(
             "output_mode": output_mode,
             "files_created": len(created_files),
             "generated_files": created_files,
+            "resources": {
+                "cpu_request": computed_resources["cpu_request"],
+                "memory_request": computed_resources["memory_request"],
+                "cpu_limit": computed_resources["cpu_limit"],
+                "memory_limit": computed_resources["memory_limit"],
+            },
             "terraform_enabled": terraform_enabled,
             "requested_resources": {
                 "s3_bucket": s3_enabled,
@@ -549,18 +578,54 @@ def portal_home(request: Request) -> str:
             '<a href="/metrics" target="_blank">Metrics</a>'
             f'<a href="{GITHUB_REPO_URL}" target="_blank">GitHub Repo</a>'
         )
-    entities = _load_catalog()
+    auth_state = oidc_auth.resolve_optional_principal(request)
+    if auth_state.get("authenticated"):
+        roles_str = ", ".join(auth_state.get("roles") or []) or "none"
+        auth_banner = (
+            f'<span class="badge badge-live">Signed in: {html.escape(str(auth_state.get("subject")))} '
+            f'({html.escape(roles_str)})</span>'
+            ' <a class="auth-btn" href="/auth/logout">Sign Out</a>'
+        )
+    elif auth_state.get("oidc_configured"):
+        auth_banner = (
+            f'<span class="badge badge-warn">Auth: {html.escape(str(auth_state.get("mode")))}</span>'
+            ' <a class="auth-btn primary" href="/auth/login">Sign in with Keycloak (OIDC)</a>'
+        )
+    else:
+        auth_banner = f'<span class="badge badge-warn">Auth Mode: {html.escape(str(auth_state.get("mode")))}</span>'
+
+    catalog = _load_catalog()
+    entities = catalog["entities"]
     rows = []
+    badge_class_map = {
+        "LIVE": "badge-live",
+        "STALE": "badge-warn",
+        "UNAVAILABLE": "badge-err",
+        "STATIC": "badge-static",
+    }
     for ent in entities:
         meta = ent.get("metadata", {})
         spec = ent.get("spec", {})
+        status = ent.get("status", {})
+        state = str(ent.get("status_state", "STATIC"))
+        bcls = badge_class_map.get(state, "badge-static")
+        if ent.get("kind") == "Component":
+            runtime_info = (
+                f"sync={status.get('sync_status', '-')} | "
+                f"rollout={status.get('rollout_phase', '-')} | "
+                f"pods={status.get('pods_ready', '-')}"
+            )
+            if status.get("slo_availability_pct") is not None:
+                runtime_info += f" | avail={status.get('slo_availability_pct')}%"
+        else:
+            runtime_info = f"env={ent.get('environment', '-')} (YAML metadata)"
         rows.append(
             "<tr>"
             f"<td>{html.escape(str(ent.get('kind', '')))}</td>"
-            f"<td><strong>{html.escape(str(meta.get('name', '')))}</strong></td>"
+            f"<td><strong>{html.escape(str(meta.get('name', '')))}</strong><br><small style='color:#94a3b8'>{html.escape(str(ent.get('environment', '-')))}</small></td>"
             f"<td>{html.escape(str(spec.get('type', '-')))}</td>"
-            f"<td>{html.escape(str(spec.get('owner', '-')))}</td>"
-            f"<td>{html.escape(str(meta.get('description', '')))}</td>"
+            f"<td>{html.escape(str(ent.get('ownership', spec.get('owner', '-'))))}</td>"
+            f"<td><span class='badge {bcls}'>{html.escape(state)}</span><br><small style='color:#94a3b8'>{html.escape(runtime_info)}</small></td>"
             "</tr>"
         )
     table_rows = "\n".join(rows)
@@ -572,12 +637,19 @@ def portal_home(request: Request) -> str:
   <title>AtlasIDP Developer Portal</title>
   <style>
     body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 2rem; }}
-    .container {{ max-width: 1100px; margin: 0 auto; }}
-    header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 2rem; }}
+    .container {{ max-width: 1180px; margin: 0 auto; }}
+    header {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 2rem; }}
     h1 {{ margin: 0; color: #38bdf8; }}
-    .nav-links {{ display: flex; flex-wrap: wrap; gap: 0.75rem; }}
+    .nav-links {{ display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }}
     .nav-links a {{ color: #93c5fd; text-decoration: none; }}
-    .grid {{ display: grid; grid-template-columns: 1fr 1.2fr; gap: 2rem; }}
+    .badge {{ display: inline-block; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }}
+    .badge-live {{ background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; }}
+    .badge-warn {{ background: #451a03; color: #fcd34d; border: 1px solid #f59e0b; }}
+    .badge-err {{ background: #450a0a; color: #fca5a5; border: 1px solid #ef4444; }}
+    .badge-static {{ background: #1e293b; color: #94a3b8; border: 1px solid #475569; }}
+    .auth-btn {{ display: inline-block; padding: 0.35rem 0.75rem; border-radius: 6px; font-size: 0.85rem; font-weight: 600; border: 1px solid #38bdf8; color: #e0f2fe !important; }}
+    .auth-btn.primary {{ background: #0284c7; border-color: #0284c7; color: #ffffff !important; }}
+    .grid {{ display: grid; grid-template-columns: 1fr 1.25fr; gap: 2rem; }}
     .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1.5rem; min-width: 0; }}
     .table-wrap {{ overflow-x: auto; }}
     label {{ display: block; margin-top: 0.75rem; font-size: 0.9rem; color: #cbd5e1; }}
@@ -604,6 +676,7 @@ def portal_home(request: Request) -> str:
       <div>
         <h1>AtlasIDP Developer Portal</h1>
         <small>Build once. Deploy anywhere. Recover automatically.</small>
+        <div style="margin-top: 0.5rem;">{auth_banner}</div>
       </div>
       <div class="nav-links">
         {nav_links}
@@ -638,10 +711,10 @@ def portal_home(request: Request) -> str:
             <option value="inference-api">inference-api</option>
             <option value="batch-scoring">batch-scoring</option>
           </select>
-          <label for="cpu_limit">CPU Limit</label>
-          <input id="cpu_limit" name="cpu_limit" type="text" value="500m" />
-          <label for="memory_limit">Memory Limit</label>
-          <input id="memory_limit" name="memory_limit" type="text" value="512Mi" />
+          <label for="cpu_limit">CPU Limit (100m–4000m or 1–4 cores)</label>
+          <input id="cpu_limit" name="cpu_limit" type="text" required pattern="^(\\d+m|\\d+(?:\\.\\d+)?)$" title="Valid Kubernetes CPU quantity: 100m-4000m or 1-4" value="500m" />
+          <label for="memory_limit">Memory Limit (128Mi–8192Mi using Mi or Gi)</label>
+          <input id="memory_limit" name="memory_limit" type="text" required pattern="^\\d+(?:\\.\\d+)?(Mi|Gi)$" title="Valid Kubernetes binary memory quantity: Mi or Gi (128Mi-8192Mi)" value="512Mi" />
           <label for="deployment_strategy">Deployment Strategy</label>
           <select id="deployment_strategy" name="deployment_strategy">
             <option value="canary">canary</option>
@@ -680,17 +753,17 @@ def portal_home(request: Request) -> str:
               <option value="true">true (Replace existing files)</option>
             </select>
           </fieldset>
-          <label for="api_token">API Bearer / Key (Required When Auth Enforced)</label>
-          <input id="api_token" type="password" placeholder="Optional unless auth is enforced" autocomplete="off" />
+          <label for="api_token">Bearer JWT / API Token (Optional if signed in via OIDC)</label>
+          <input id="api_token" type="password" placeholder="Uses OIDC session cookie if signed in" autocomplete="off" />
           <button type="submit">Create Service</button>
         </form>
         <div id="result-box" style="margin-top: 1rem;"></div>
       </section>
       <section class="card">
-        <h2>Software Catalog ({len(entities)} Entities)</h2>
+        <h2>Software Catalog ({len(entities)} Entities — {html.escape(str(catalog['catalog_state']))})</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Kind</th><th>Name</th><th>Type</th><th>Owner</th><th>Description</th></tr></thead>
+            <thead><tr><th>Kind</th><th>Name</th><th>Type</th><th>Owner</th><th>Status / Runtime</th></tr></thead>
             <tbody id="catalog-body">{table_rows}</tbody>
           </table>
         </div>
@@ -698,7 +771,7 @@ def portal_home(request: Request) -> str:
     </div>
     <div class="card" style="margin-top: 2rem;">
       <h2>Live MLOps Inference API Tester (<code>POST /predict</code>)</h2>
-      <p style="color: #94a3b8; font-size: 0.9rem;">Test real-time model scoring and Prometheus metric instrumentation directly against this deployment.</p>
+      <p style="color: #94a3b8; font-size: 0.9rem;">Test authenticated model scoring and Prometheus metric instrumentation directly against this deployment.</p>
       <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;">
         <div style="flex: 1; min-width: 240px;">
           <label for="predict-features">Feature Vector (JSON array)</label>
@@ -718,7 +791,7 @@ def portal_home(request: Request) -> str:
     form.addEventListener("submit", async (e) => {{
       e.preventDefault();
       const body = new URLSearchParams(new FormData(form));
-      const res = await fetch("/api/scaffold", {{ method: "POST", headers: authHeaders(), body }});
+      const res = await fetch("/api/scaffold", {{ method: "POST", credentials: "same-origin", headers: authHeaders(), body }});
       const data = await res.json();
       const box = document.getElementById("result-box");
       if (res.ok) {{
@@ -730,7 +803,7 @@ def portal_home(request: Request) -> str:
             const tok = (document.getElementById("api_token")?.value || "").trim();
             if (!tok) return;
             ev.preventDefault();
-            const zipRes = await fetch(data.download_url, {{ headers: authHeaders() }});
+            const zipRes = await fetch(data.download_url, {{ credentials: "same-origin", headers: authHeaders() }});
             if (!zipRes.ok) return;
             const blob = await zipRes.blob();
             const url = URL.createObjectURL(blob);
@@ -741,9 +814,9 @@ def portal_home(request: Request) -> str:
             URL.revokeObjectURL(url);
           }});
         }}
-        const catRes = await fetch("/api/catalog");
+        const catRes = await fetch("/api/catalog", {{ credentials: "same-origin" }});
         const catData = await catRes.json();
-        document.querySelector("section:nth-child(2) h2").textContent = `Software Catalog (${{catData.count}} Entities)`;
+        document.querySelector("section:nth-child(2) h2").textContent = `Software Catalog (${{catData.count}} Entities — ${{catData.catalog_state}})`;
       }} else {{
         box.innerHTML = `<pre id="scaffold-error">${{JSON.stringify(data, null, 2)}}</pre>`;
       }}
@@ -756,6 +829,7 @@ def portal_home(request: Request) -> str:
           const features = JSON.parse(document.getElementById("predict-features").value);
           const res = await fetch("/predict", {{
             method: "POST",
+            credentials: "same-origin",
             headers: authHeaders({{ "Content-Type": "application/json" }}),
             body: JSON.stringify({{ features }}),
           }});

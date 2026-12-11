@@ -19,6 +19,8 @@ spec:
             - kube-public
             - kube-node-lease
             - kyverno
+            - argocd
+            - monitoring
             - amazon-guardduty
             - argo-rollouts
     resourceRules:

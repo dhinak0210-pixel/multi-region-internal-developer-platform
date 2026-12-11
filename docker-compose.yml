@@ -176,6 +176,77 @@ services:
       - atlasidp-local
     restart: unless-stopped
 
+  keycloak:
+    profiles:
+      - oidc
+    image: quay.io/keycloak/keycloak:26.1
+    container_name: atlasidp-keycloak
+    command:
+      - start-dev
+      - --import-realm
+      - --http-port=8080
+      - --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Set KC_BOOTSTRAP_ADMIN_PASSWORD before starting keycloak}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      JAVA_OPTS_APPEND: "-Xms128m -Xmx384m"
+    ports:
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}:8080"
+    volumes:
+      - ./platform/backstage/keycloak/atlasidp-realm.json:/opt/keycloak/data/import/atlasidp-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    mem_limit: 768m
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+        reservations:
+          memory: 256M
+    networks:
+      - atlasidp-local
+    restart: unless-stopped
+
+  portal:
+    profiles:
+      - oidc
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        WORKDIR /app
+        COPY requirements.txt .
+        RUN pip install --no-cache-dir -r requirements.txt
+        COPY . .
+        EXPOSE 7007
+        CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7007"]
+    container_name: atlasidp-portal-oidc
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      PORT: "7007"
+      OIDC_ISSUER_URL: http://127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}/realms/atlasidp
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/atlasidp
+      OIDC_CLIENT_ID: atlasidp-portal
+      OIDC_AUDIENCE: atlasidp-portal
+      OIDC_COOKIE_SECRET: ${OIDC_COOKIE_SECRET:?Set OIDC_COOKIE_SECRET before starting portal}
+      ATLASIDP_ALLOW_DEMO_MODE: "false"
+    ports:
+      - "127.0.0.1:${PORTAL_HOST_PORT:-7007}:7007"
+    mem_limit: 256m
+    networks:
+      - atlasidp-local
+    restart: unless-stopped
+
 volumes:
   atlasidp-postgres-data:
   atlasidp-redis-data:

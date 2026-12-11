@@ -1,4 +1,4 @@
-replicaCount: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}
+replicaCount: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}  # desired replicas
 
 image:
   repository: {% if values.aws_account_id %}${{ values.aws_account_id }}{% else %}replace-with-aws-account-id{% endif %}.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}
@@ -15,8 +15,8 @@ strategy:
 
 resources:
   requests:
-    cpu: "100m"
-    memory: "128Mi"
+    cpu: "${{ values.cpu_request | default(values.cpu_limit) }}"
+    memory: "${{ values.memory_request | default(values.memory_limit) }}"
   limits:
     cpu: "${{ values.cpu_limit }}"
     memory: "${{ values.memory_limit }}"

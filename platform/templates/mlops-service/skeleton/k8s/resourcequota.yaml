@@ -13,7 +13,7 @@ spec:
   hard:
     pods: "{% if values.environment == 'production' %}20{% else %}10{% endif %}"
     services: "5"
-    requests.cpu: "{% if values.environment == 'production' %}4{% else %}2{% endif %}"
-    requests.memory: "{% if values.environment == 'production' %}4Gi{% else %}2Gi{% endif %}"
-    limits.cpu: "{% if values.environment == 'production' %}8{% else %}4{% endif %}"
-    limits.memory: "{% if values.environment == 'production' %}8Gi{% else %}4Gi{% endif %}"
+    requests.cpu: "${{ values.quota_requests_cpu | default('4' if values.environment == 'production' else '2') }}"
+    requests.memory: "${{ values.quota_requests_memory | default('4Gi' if values.environment == 'production' else '2Gi') }}"
+    limits.cpu: "${{ values.quota_limits_cpu | default('8' if values.environment == 'production' else '4') }}"
+    limits.memory: "${{ values.quota_limits_memory | default('8Gi' if values.environment == 'production' else '4Gi') }}"

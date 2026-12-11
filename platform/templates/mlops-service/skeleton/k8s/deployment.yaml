@@ -14,7 +14,7 @@ metadata:
     atlasidp.io/application-type: ${{ values.application_type }}
     atlasidp.io/deployment-strategy: ${{ values.deployment_strategy }}
 spec:
-  replicas: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}
+  replicas: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}  # desired replicas
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -81,8 +81,8 @@ spec:
                 - ALL
           resources:
             requests:
-              cpu: "100m"
-              memory: "128Mi"
+              cpu: "${{ values.cpu_request | default(values.cpu_limit) }}"
+              memory: "${{ values.memory_request | default(values.memory_limit) }}"
             limits:
               cpu: "${{ values.cpu_limit }}"
               memory: "${{ values.memory_limit }}"

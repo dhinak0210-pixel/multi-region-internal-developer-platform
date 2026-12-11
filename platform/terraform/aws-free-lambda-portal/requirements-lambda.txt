@@ -5,3 +5,5 @@ python-multipart==0.0.34
 prometheus-client==0.26.0
 pydantic==2.14.4
 mangum==0.22.0
+pyjwt==2.15.1
+cryptography==51.0.1

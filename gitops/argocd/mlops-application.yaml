@@ -43,6 +43,16 @@ spec:
         # Registered in Argo CD via `argocd cluster add` using Terraform EKS outputs
         name: "{{.cluster}}"
         namespace: "{{.namespace}}"
+      ignoreDifferences:
+        - group: argoproj.io
+          kind: Rollout
+          jsonPointers:
+            - /spec/replicas
+      ignoreDifferences:
+        - group: argoproj.io
+          kind: Rollout
+          jsonPointers:
+            - /spec/replicas
       syncPolicy:
         automated:
           prune: true
@@ -51,6 +61,8 @@ spec:
         syncOptions:
           - PrunePropagationPolicy=foreground
           - PruneLast=true
+          - RespectIgnoreDifferences=true
+          - RespectIgnoreDifferences=true
         retry:
           limit: 5
           backoff:

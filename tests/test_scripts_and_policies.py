@@ -56,6 +56,19 @@ def test_rollout_ports_probes_services_ingress_and_hardening() -> None:
     for overlay in ("mumbai", "sydney"):
         text = (REPO_ROOT / "gitops" / "clusters" / overlay / "kustomization.yaml").read_text()
         assert "123456789012" not in text
+        ns_docs = list(yaml.safe_load_all((REPO_ROOT / "gitops" / "clusters" / overlay / "namespace.yaml").read_text()))
+        sa_names = {doc["metadata"]["name"] for doc in ns_docs if isinstance(doc, dict) and doc.get("kind") == "ServiceAccount"}
+        assert "mlops-inference-sa" in sa_names
+
+    argocd_app = yaml.safe_load((REPO_ROOT / "gitops" / "argocd" / "mlops-application.yaml").read_text())
+    ignore_diffs = argocd_app["spec"]["template"]["spec"]["ignoreDifferences"]
+    assert any(d.get("kind") == "Rollout" and "/spec/replicas" in d.get("jsonPointers", []) for d in ignore_diffs)
+    assert "RespectIgnoreDifferences=true" in argocd_app["spec"]["template"]["spec"]["syncPolicy"]["syncOptions"]
+
+    appset = yaml.safe_load((REPO_ROOT / "gitops" / "argocd" / "mlops-application.yaml").read_text())
+    tpl_spec = appset["spec"]["template"]["spec"]
+    assert "RespectIgnoreDifferences=true" in tpl_spec["syncPolicy"]["syncOptions"]
+    assert any(d.get("kind") == "Rollout" and "/spec/replicas" in d.get("jsonPointers", []) for d in tpl_spec["ignoreDifferences"])
 
 
 def test_no_local_file_uri_leaks_in_docs() -> None:
@@ -65,9 +78,65 @@ def test_no_local_file_uri_leaks_in_docs() -> None:
         for p in REPO_ROOT.rglob("*.md")
         if not any(part in skip_dirs for part in p.relative_to(REPO_ROOT).parts)
     ]
+    portable_dirs = {
+        "docs",
+        "infrastructure",
+        "platform",
+        "reports",
+        "gitops",
+        "security",
+        "observability",
+    }
     for md in md_files:
         text = md.read_text(encoding="utf-8")
-        assert "file:///home/" not in text and "](file://" not in text, f"Unexpected local file:// link in {md}"
+        assert "file:///home/" not in text and "](file://" not in text, (
+            f"Unexpected local file:// link in {md}"
+        )
+        rel_parts = md.relative_to(REPO_ROOT).parts
+        if md.name == "README.md" or rel_parts[0] in portable_dirs:
+            assert "file:///" not in text, f"Unexpected file:/// URI in {md}"
+            assert "/home/" not in text, f"Unexpected /home/ machine path in {md}"
+
+
+def test_staging_readme_and_markdown_relative_links() -> None:
+    import re
+
+    staging_readme = REPO_ROOT / "infrastructure" / "environments" / "staging" / "README.md"
+    staging_text = staging_readme.read_text(encoding="utf-8")
+    expected_link = "[scripts/teardown.sh](../../../scripts/teardown.sh)"
+    assert expected_link in staging_text
+    assert "file:///" not in staging_text
+    assert "/home/" not in staging_text
+    assert (staging_readme.parent / "../../../scripts/teardown.sh").resolve().is_file()
+
+    skip_dirs = {".venv", ".git", "generated-services", "node_modules"}
+    link_re = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+    md_files = [
+        p
+        for p in REPO_ROOT.rglob("*.md")
+        if not any(part in skip_dirs for part in p.relative_to(REPO_ROOT).parts)
+    ]
+    broken: list[str] = []
+    for md in md_files:
+        in_fence = False
+        for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), start=1):
+            if line.strip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            cleaned_line = re.sub(r"`[^`]*`", "", line)
+            for match in link_re.finditer(cleaned_line):
+                raw_target = match.group(1)
+                if raw_target.startswith(("#", "http://", "https://", "mailto:", "sidecar://")):
+                    continue
+                target_path = raw_target.split("#", 1)[0].split("?", 1)[0]
+                if not target_path or "${" in target_path:
+                    continue
+                resolved = (md.parent / target_path).resolve()
+                if not resolved.exists():
+                    broken.append(f"{md.relative_to(REPO_ROOT)}:{lineno} -> {raw_target}")
+    assert not broken, f"Broken relative Markdown links found: {broken}"
 
 
 @pytest.mark.parametrize(
@@ -113,3 +182,25 @@ def test_teardown_script_help_and_dr_failover_dry_run_without_aws_cli(tmp_path: 
             env=stripped_env,
         )
         assert res.returncode == 0, (mode, res.stdout, res.stderr)
+
+
+def test_kind_scripts_and_keycloak_realm_valid_and_secret_free() -> None:
+    for script_name in ("kind-up.sh", "kind-deploy-test.sh", "kind-down.sh"):
+        script = REPO_ROOT / "scripts" / script_name
+        assert script.exists(), script
+        assert os.access(script, os.X_OK), f"{script} must be executable"
+        assert subprocess.run(["bash", "-n", str(script)], check=False, capture_output=True).returncode == 0
+
+    bootstrap = REPO_ROOT / "platform" / "backstage" / "keycloak" / "bootstrap-users.sh"
+    assert bootstrap.exists() and os.access(bootstrap, os.X_OK)
+    assert subprocess.run(["bash", "-n", str(bootstrap)], check=False, capture_output=True).returncode == 0
+
+    realm_path = REPO_ROOT / "platform" / "backstage" / "keycloak" / "atlasidp-realm.json"
+    realm_raw = realm_path.read_text(encoding="utf-8")
+    assert '"secret"' not in realm_raw.lower()
+    realm = json.loads(realm_raw)
+    assert realm["realm"] == "atlasidp"
+    client_ids = {c["clientId"]: c for c in realm["clients"]}
+    assert "atlasidp-portal" in client_ids
+    assert client_ids["atlasidp-portal"]["publicClient"] is True
+    assert client_ids["atlasidp-portal"]["attributes"]["pkce.code.challenge.method"] == "S256"

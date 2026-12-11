@@ -15,6 +15,11 @@ __pycache__/
 node_modules/
 dist/
 
+# Environments & local secrets (never commit .env files)
+.env
+.env.*
+!.env.example
+
 # IDE & OS
 .DS_Store
 .vscode/

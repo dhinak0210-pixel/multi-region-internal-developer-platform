@@ -1,0 +1,11 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+.terraform
+**/.terraform
+generated-services
+dist
+reports
+notes

@@ -25,7 +25,7 @@ mkdir -p "${STAGE_DIR}/applications/mlops-service" "${STAGE_DIR}/platform/backst
 cp -R "${REPO_ROOT}/applications/mlops-service/app" "${STAGE_DIR}/applications/mlops-service/app"
 cp "${REPO_ROOT}/applications/mlops-service/catalog-info.yaml" "${STAGE_DIR}/applications/mlops-service/catalog-info.yaml"
 cp "${REPO_ROOT}/platform/backstage/catalog-entities.yaml" "${STAGE_DIR}/platform/backstage/catalog-entities.yaml"
-cp "${REPO_ROOT}/platform/backstage/portal/server.py" "${STAGE_DIR}/platform/backstage/portal/server.py"
+cp "${REPO_ROOT}/platform/backstage/portal/"*.py "${STAGE_DIR}/platform/backstage/portal/"
 cp -R "${REPO_ROOT}/platform/templates/mlops-service" "${STAGE_DIR}/platform/templates/mlops-service"
 
 find "${STAGE_DIR}" -type d \( -name "__pycache__" -o -name ".pytest_cache" -o -name "*.dist-info" \) -prune -exec rm -rf {} +

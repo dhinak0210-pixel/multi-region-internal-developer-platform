@@ -1,0 +1,92 @@
+{
+  "realm": "atlasidp",
+  "displayName": "AtlasIDP Enterprise SSO",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "platform-admin",
+        "description": "Full platform administrator authorized for production scaffolding and governance"
+      },
+      {
+        "name": "developer",
+        "description": "Authenticated developer authorized for /predict and non-production service scaffolding"
+      },
+      {
+        "name": "mlops-operator",
+        "description": "MLOps service operator authorized for /predict and catalog diagnostics"
+      },
+      {
+        "name": "viewer",
+        "description": "Read-only catalog viewer denied scaffold and inference mutations"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "atlasidp-portal",
+      "name": "AtlasIDP Developer Portal",
+      "description": "PKCE-enforced public OIDC client for AtlasIDP UI and CLI/API audience binding",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://127.0.0.1:7007/auth/callback",
+        "http://localhost:7007/auth/callback",
+        "http://127.0.0.1:17007/auth/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:7007",
+        "http://localhost:7007",
+        "http://127.0.0.1:17007"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:7007/* http://localhost:7007/* http://127.0.0.1:17007/*",
+        "access.token.lifespan": "300"
+      },
+      "protocolMappers": [
+        {
+          "name": "atlasidp-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "atlasidp-portal",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "atlasidp-realm-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ]
+}
