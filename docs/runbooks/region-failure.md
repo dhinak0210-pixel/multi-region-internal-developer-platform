@@ -36,7 +36,7 @@ aws rds describe-global-clusters --global-cluster-identifier atlasidp-global-db 
      --target-db-cluster-identifier "arn:aws:rds:ap-southeast-2:${ACCOUNT_ID}:cluster:atlasidp-aurora-sydney" \
      --region ap-southeast-2
    ```
-   *(If `ap-south-1` is completely unreachable and `failover-global-cluster` stalls, use `aws rds remove-from-global-cluster` followed by standalone promotion of `atlasidp-aurora-sydney`, or run [`dr-failover.sh`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/dr-reports/dr-failover.sh).)*
+   *(If `ap-south-1` is completely unreachable and `failover-global-cluster` stalls, use `aws rds remove-from-global-cluster` followed by standalone promotion of `atlasidp-aurora-sydney`, or run [`dr-failover.sh`](../dr-reports/dr-failover.sh).)*
 2. **Verify Sydney EKS Workload Capacity & Argo CD Sync**:
    - Confirm warm-standby nodes scale to serve production replicas and Argo CD reports `Synced` / `Healthy`.
 3. **Verify Route 53 DNS Failover**:

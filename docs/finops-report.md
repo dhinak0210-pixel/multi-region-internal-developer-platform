@@ -2,7 +2,7 @@
 
 ## 1. Monthly Cost Breakdown (Estimated — Production Dual-Region Reference)
 
-> **Distinction Notice**: All figures below are **estimated** reference costs (from the pricing model prior to deploying full production EKS/Aurora stacks), **NOT** billed Cost Explorer actuals. See [`infrastructure/environments/staging/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/environments/staging/) for the bounded staging cost estimate and always-free Scope A baseline (`~\$1/mo` KMS + `\$2/mo` budget threshold).
+> **Distinction Notice**: All figures below are **estimated** reference costs (from the pricing model prior to deploying full production EKS/Aurora stacks), **NOT** billed Cost Explorer actuals. See [`infrastructure/environments/staging/`](../infrastructure/environments/staging/) for the bounded staging cost estimate and always-free Scope A baseline (`~\$1/mo` KMS + `\$2/mo` budget threshold).
 
 | Component | Primary (`ap-south-1` Mumbai) | Secondary (`ap-southeast-2` Sydney Warm Standby) | Monthly Total (Est.) |
 | :--- | :--- | :--- | :--- |
@@ -29,6 +29,6 @@ All Terraform-provisioned AWS resources **must** include the following tags (enf
    - Keep `ap-southeast-2` in **Warm Standby** (`min_size = 1`, scaled up during DR failover).
 2. **Storage & Networking**:
    - Enforce S3 Lifecycle policies (`STANDARD_IA` / `GLACIER` and noncurrent expiration) on audit logs, model artifacts, and Terraform state.
-   - Run [`scripts/teardown.sh`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/scripts/teardown.sh) after staging DR validation drills to eliminate idle EKS/NAT/Aurora spend.
+   - Run [`scripts/teardown.sh`](../scripts/teardown.sh) after staging DR validation drills to eliminate idle EKS/NAT/Aurora spend.
 3. **Budgets & Anomaly Detection**:
    - AWS Budgets configured with alerts at **80%** and **100%** of monthly threshold (currently live on account `319698060219` with a `\$2/mo` guardrail).

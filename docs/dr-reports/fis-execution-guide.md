@@ -50,4 +50,4 @@ aws fis stop-experiment --region ap-south-1 --id "$EXP_ID"
 
 ## 5. Post-Experiment Teardown
 
-After recording observed metrics in [`game-day-results.md`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/dr-reports/game-day-results.md), clean up temporary staging infrastructure using [`scripts/teardown.sh`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/scripts/teardown.sh).
+After recording observed metrics in [`game-day-results.md`](game-day-results.md), clean up temporary staging infrastructure using [`scripts/teardown.sh`](../../scripts/teardown.sh).

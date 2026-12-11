@@ -33,7 +33,7 @@
       "id": 1,
       "targets": [
         {
-          "expr": "1 - ((sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace=\"mlops-serving\"}[5m])))",
+          "expr": "1 - ((sum(rate(http_requests_total{namespace=~\"mlops-production|mlops-serving\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace=~\"mlops-production|mlops-serving\"}[5m])))",
           "legendFormat": "Availability"
         }
       ],
@@ -62,7 +62,7 @@
       "id": 2,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=\"mlops-serving\"}[5m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=~\"mlops-production|mlops-serving\"}[5m])) by (le))",
           "legendFormat": "p95 Latency"
         }
       ],
@@ -83,7 +83,7 @@
       "id": 3,
       "targets": [
         {
-          "expr": "sum(rate(http_requests_total{namespace=\"mlops-serving\",status=~\"5..\"}[5m])) or vector(0)",
+          "expr": "sum(rate(http_requests_total{namespace=~\"mlops-production|mlops-serving\",status=~\"5..\"}[5m])) or vector(0)",
           "legendFormat": "5xx req/s"
         }
       ],
@@ -104,7 +104,7 @@
       "id": 4,
       "targets": [
         {
-          "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"mlops-serving\"}[15m])) by (pod)",
+          "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=~\"mlops-production|mlops-serving\"}[15m])) by (pod)",
           "legendFormat": "{{pod}}"
         }
       ],

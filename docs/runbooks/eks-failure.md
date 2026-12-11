@@ -56,7 +56,7 @@ aws eks describe-nodegroup --cluster-name atlasidp-mumbai-eks --nodegroup-name w
      ```
 3. **EKS Control Plane Unreachable**:
    - Verify AWS Health Dashboard for EKS service events in `ap-south-1`.
-   - If the control plane is unresponsive for >10 minutes, initiate **Regional Failover** to `ap-southeast-2` using [region-failure.md](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/runbooks/region-failure.md).
+   - If the control plane is unresponsive for >10 minutes, initiate **Regional Failover** to `ap-southeast-2` using [region-failure.md](region-failure.md).
 
 ## 6. Validation Procedure
 - Confirm all nodes report `Ready`: `kubectl get nodes`

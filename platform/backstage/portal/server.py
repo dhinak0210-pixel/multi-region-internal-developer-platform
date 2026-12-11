@@ -8,13 +8,18 @@ and scaffolds real MLOps services from `platform/templates/mlops-service/skeleto
 
 from __future__ import annotations
 
+import hmac
 import html
 import io
+import json
 import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 import zipfile
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +43,29 @@ VALID_AWS_REGIONS = {"ap-south-1", "ap-southeast-2"}
 VALID_APP_TYPES = {"inference-api", "batch-scoring"}
 VALID_STRATEGIES = {"canary", "rolling"}
 VALID_IAM_PROFILES = {"read-only-artifacts", "read-write-artifacts", "minimal-metrics"}
+MAX_CLOUD_SCAFFOLD_DIRS = 50
+
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
 
 def _is_cloud_runtime() -> bool:
     """Return True when running in a stateless PaaS container/serverless environment."""
     return bool(os.getenv("VERCEL") or os.getenv("RENDER") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
+def _portal_environment() -> str:
+    """Resolve runtime portal environment label instead of hardcoding `atlasidp-local`."""
+    override = os.getenv("PORTAL_ENV")
+    if override:
+        return override
+    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        return "aws-lambda"
+    if os.getenv("VERCEL"):
+        return "vercel"
+    if os.getenv("RENDER"):
+        return "render"
+    return "atlasidp-local"
 
 
 def _get_output_base() -> Path:
@@ -68,6 +91,124 @@ def _parse_bool(value: str | bool, field_name: str) -> bool:
         status_code=400,
         detail=f"Invalid boolean value for {field_name}: {value!r}",
     )
+
+
+def _rate_limit_per_min() -> int:
+    try:
+        return max(1, int(os.getenv("ATLASIDP_RATE_LIMIT_PER_MIN", "60")))
+    except ValueError:
+        return 60
+
+
+def _reset_rate_limiter() -> None:
+    """Clear in-memory sliding-window buckets (used in unit tests)."""
+    with _RATE_LOCK:
+        _RATE_BUCKETS.clear()
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _enforce_rate_limit(request: Request) -> None:
+    """Apply sliding-window per-IP rate limiting cleanly using stdlib structures."""
+    limit = _rate_limit_per_min()
+    now = time.monotonic()
+    cutoff = now - 60.0
+    key = f"{_client_ip(request)}:{request.url.path}"
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS[key]
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Rate limit exceeded ({limit} requests/min). Retry shortly.",
+                headers={"Retry-After": "60"},
+            )
+        bucket.append(now)
+
+
+def _load_rbac_tokens() -> dict[str, dict[str, Any]]:
+    """Load configured Bearer/API-key principals and roles from env vars."""
+    tokens: dict[str, dict[str, Any]] = {}
+    single_token = os.getenv("ATLASIDP_API_TOKEN", "").strip()
+    if single_token:
+        roles = [r.strip() for r in os.getenv("ATLASIDP_API_ROLES", "developer,platform-admin").split(",") if r.strip()]
+        tokens[single_token] = {"subject": "api-token-user", "roles": set(roles)}
+    raw_json = os.getenv("ATLASIDP_RBAC_TOKENS_JSON", "").strip()
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, dict):
+                for tok, meta in parsed.items():
+                    if isinstance(meta, dict):
+                        roles = set(meta.get("roles", ["developer"]))
+                        tokens[str(tok)] = {"subject": str(meta.get("subject", "token-user")), "roles": roles}
+        except json.JSONDecodeError:
+            pass
+    return tokens
+
+
+def _auth_mode() -> str:
+    configured = bool(_load_rbac_tokens())
+    explicit = os.getenv("ATLASIDP_AUTH_MODE", "").strip().lower()
+    if configured or explicit == "enforced":
+        return "enforced"
+    return "demo-open"
+
+
+def _extract_token(request: Request) -> str:
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return request.headers.get("x-api-key", "").strip()
+
+
+def _authenticate(request: Request, *, enforce: bool) -> dict[str, Any]:
+    tokens = _load_rbac_tokens()
+    if not tokens:
+        if os.getenv("ATLASIDP_AUTH_MODE", "").strip().lower() == "enforced" and enforce:
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication is enforced but no ATLASIDP_API_TOKEN or ATLASIDP_RBAC_TOKENS_JSON is configured.",
+            )
+        return {"subject": "anonymous-demo", "roles": {"developer", "platform-admin"}, "authenticated": False}
+
+    presented = _extract_token(request)
+    if not presented:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing credentials. Supply 'Authorization: Bearer <token>' or 'X-API-Key'.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    for expected, principal in tokens.items():
+        if hmac.compare_digest(presented, expected):
+            return {"subject": principal["subject"], "roles": principal["roles"], "authenticated": True}
+
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid API token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def require_scaffold_access(request: Request) -> dict[str, Any]:
+    """Authenticate /api/scaffold callers when token auth or enforced mode is enabled."""
+    return _authenticate(request, enforce=True)
+
+
+def require_predict_access(request: Request) -> dict[str, Any]:
+    """Authenticate /predict callers when explicit predict auth or enforced mode is enabled."""
+    require_predict = _parse_bool(os.getenv("ATLASIDP_REQUIRE_AUTH_PREDICT", "false"), "ATLASIDP_REQUIRE_AUTH_PREDICT")
+    if require_predict or _load_rbac_tokens():
+        return _authenticate(request, enforce=True)
+    return {"subject": "anonymous-demo", "roles": {"developer"}, "authenticated": False}
 
 
 app = FastAPI(title="AtlasIDP Developer Portal", version="1.0.0")
@@ -110,6 +251,16 @@ def _load_catalog() -> list[dict[str, Any]]:
 
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git", ".venv"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
+
+
+def _enforce_cloud_storage_budget(output_base: Path, target_dir: Path) -> None:
+    """Prevent `/tmp` exhaustion in stateless cloud previews by bounding stored scaffolds."""
+    if not _is_cloud_runtime() or not output_base.exists() or target_dir.exists():
+        return
+    existing = [p for p in output_base.iterdir() if p.is_dir()]
+    if len(existing) >= MAX_CLOUD_SCAFFOLD_DIRS:
+        oldest = min(existing, key=lambda p: p.stat().st_mtime)
+        shutil.rmtree(oldest, ignore_errors=True)
 
 
 def _render_skeleton(values: dict[str, Any], output_dir: Path) -> list[str]:
@@ -158,7 +309,8 @@ def favicon() -> Response:
 @app.get("/healthcheck")
 def healthcheck() -> dict[str, str]:
     """Portal liveness endpoint."""
-    return {"status": "ok", "portal": "atlasidp-local"}
+    env_name = _portal_environment()
+    return {"status": "ok", "portal": env_name, "environment": env_name, "auth_mode": _auth_mode()}
 
 
 @app.get("/api/catalog")
@@ -170,6 +322,7 @@ def get_catalog() -> JSONResponse:
 
 @app.post("/api/scaffold")
 def scaffold_service(
+    request: Request,
     service_name: str = Form(...),
     team_name: str = Form("mlops"),
     environment: str = Form("dev"),
@@ -186,9 +339,13 @@ def scaffold_service(
     aws_account_id: str = Form(""),
     owner_email: str = Form("mlops@atlasidp.internal"),
     cost_center: str = Form("CC-MLOPS-001"),
+    overwrite: str = Form("false"),
     init_git: str = Form("true"),
 ) -> JSONResponse:
     """Render the MLOps service skeleton (and optional Terraform module config) into a repository directory."""
+    principal = require_scaffold_access(request)
+    _enforce_rate_limit(request)
+
     if not re.fullmatch(r"[a-z0-9-]+", service_name) or len(service_name) > 40:
         raise HTTPException(
             status_code=400,
@@ -203,6 +360,11 @@ def scaffold_service(
         raise HTTPException(
             status_code=400,
             detail="Invalid environment: allowed values are dev, staging, production",
+        )
+    if environment == "production" and principal.get("authenticated") and "platform-admin" not in principal.get("roles", set()):
+        raise HTTPException(
+            status_code=403,
+            detail="RBAC denied: 'platform-admin' role required to scaffold production services.",
         )
     if aws_region not in VALID_AWS_REGIONS:
         raise HTTPException(
@@ -243,10 +405,20 @@ def scaffold_service(
     s3_enabled = _parse_bool(enable_s3_bucket, "enable_s3_bucket")
     ecr_enabled = _parse_bool(enable_ecr_repository, "enable_ecr_repository")
     iam_enabled = _parse_bool(enable_iam_role, "enable_iam_role")
+    overwrite_enabled = _parse_bool(overwrite, "overwrite")
     git_enabled = _parse_bool(init_git, "init_git")
     terraform_enabled = s3_enabled or ecr_enabled or iam_enabled
 
-    output_dir = _get_output_base() / service_name
+    output_base = _get_output_base()
+    output_dir = output_base / service_name
+    if output_dir.exists() and not overwrite_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Service '{service_name}' already exists. Pass overwrite=true to overwrite existing scaffold.",
+        )
+
+    _enforce_cloud_storage_budget(output_base, output_dir)
+
     values: dict[str, Any] = {
         "service_name": service_name,
         "team_name": team_name,
@@ -270,22 +442,37 @@ def scaffold_service(
     git_commit: str | None = None
     output_mode = "local-git"
     if git_enabled and not _is_cloud_runtime() and shutil.which("git") is not None:
-        if not (output_dir / ".git").exists():
-            subprocess.run(["git", "init", "-b", "main"], cwd=output_dir, check=True, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=output_dir, check=True, capture_output=True)
-        status = subprocess.run(["git", "status", "--porcelain"], cwd=output_dir, check=True, capture_output=True, text=True)
-        if status.stdout.strip():
-            subprocess.run(
-                ["git", "commit", "-m", f"chore: scaffold {service_name} via AtlasIDP"],
-                cwd=output_dir,
-                check=True,
-                capture_output=True,
-            )
-        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=output_dir, check=True, capture_output=True, text=True)
-        git_commit = head.stdout.strip()
+        try:
+            if not (output_dir / ".git").exists():
+                subprocess.run(["git", "init", "-b", "main"], cwd=output_dir, check=True, capture_output=True)
+            subprocess.run(["git", "add", "."], cwd=output_dir, check=True, capture_output=True)
+            status = subprocess.run(["git", "status", "--porcelain"], cwd=output_dir, check=True, capture_output=True, text=True)
+            if status.stdout.strip():
+                subprocess.run(
+                    [
+                        "git",
+                        "-c",
+                        "user.name=AtlasIDP Scaffolder",
+                        "-c",
+                        "user.email=scaffolder@atlasidp.internal",
+                        "commit",
+                        "-m",
+                        f"chore: scaffold {service_name} via AtlasIDP",
+                    ],
+                    cwd=output_dir,
+                    check=True,
+                    capture_output=True,
+                )
+            head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=output_dir, check=True, capture_output=True, text=True)
+            git_commit = head.stdout.strip()
+        except subprocess.CalledProcessError:
+            output_mode = "local-no-git"
+            git_commit = None
     elif git_enabled:
-        output_mode = "cloud-ephemeral"
-        git_commit = "cloud-ephemeral-preview"
+        output_mode = "cloud-ephemeral" if _is_cloud_runtime() else "local-no-git"
+        git_commit = "cloud-ephemeral-preview" if _is_cloud_runtime() else None
+    else:
+        output_mode = "local-no-git"
 
     return JSONResponse(
         {
@@ -306,13 +493,18 @@ def scaffold_service(
             "note": "Scaffold files generated without executing terraform apply. Review and approve Terraform plan separately.",
             "git_commit": git_commit,
             "catalog_entity": f"component:default/{service_name}",
+            "actor": principal.get("subject"),
         }
     )
 
 
 @app.get("/api/scaffold/download/{service_name}.zip")
-def download_scaffold(service_name: str) -> Response:
+def download_scaffold(
+    service_name: str,
+    request: Request,
+) -> Response:
     """Download a scaffolded MLOps service directory as a portable ZIP archive."""
+    require_scaffold_access(request)
     if not re.fullmatch(r"[a-z0-9-]+", service_name) or len(service_name) > 40:
         raise HTTPException(status_code=400, detail="Invalid service_name")
 
@@ -376,15 +568,18 @@ def portal_home(request: Request) -> str:
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AtlasIDP Developer Portal</title>
   <style>
     body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 2rem; }}
     .container {{ max-width: 1100px; margin: 0 auto; }}
     header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 2rem; }}
     h1 {{ margin: 0; color: #38bdf8; }}
-    .nav-links a {{ color: #93c5fd; margin-left: 1rem; text-decoration: none; }}
+    .nav-links {{ display: flex; flex-wrap: wrap; gap: 0.75rem; }}
+    .nav-links a {{ color: #93c5fd; text-decoration: none; }}
     .grid {{ display: grid; grid-template-columns: 1fr 1.2fr; gap: 2rem; }}
-    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1.5rem; }}
+    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1.5rem; min-width: 0; }}
+    .table-wrap {{ overflow-x: auto; }}
     label {{ display: block; margin-top: 0.75rem; font-size: 0.9rem; color: #cbd5e1; }}
     input, select {{ width: 100%; padding: 0.5rem; margin-top: 0.25rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; box-sizing: border-box; }}
     button {{ margin-top: 1.25rem; width: 100%; padding: 0.75rem; background: #0284c7; color: #fff; font-weight: 600; border: none; border-radius: 6px; cursor: pointer; }}
@@ -396,6 +591,11 @@ def portal_home(request: Request) -> str:
     pre {{ background: #020617; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }}
     fieldset {{ border: 1px solid #334155; border-radius: 8px; margin-top: 1rem; padding: 0.75rem 1rem; }}
     legend {{ color: #38bdf8; font-size: 0.85rem; padding: 0 0.4rem; }}
+    @media (max-width: 768px) {{
+      body {{ padding: 1rem; }}
+      header {{ flex-direction: column; align-items: flex-start; gap: 0.75rem; }}
+      .grid {{ grid-template-columns: 1fr; }}
+    }}
   </style>
 </head>
 <body>
@@ -474,17 +674,26 @@ def portal_home(request: Request) -> str:
             <input id="owner_email" name="owner_email" type="text" value="mlops@atlasidp.internal" />
             <label for="cost_center">Cost Center Tag</label>
             <input id="cost_center" name="cost_center" type="text" value="CC-MLOPS-001" />
+            <label for="overwrite">Overwrite Existing Scaffold</label>
+            <select id="overwrite" name="overwrite">
+              <option value="false" selected>false (Reject duplicate with 409)</option>
+              <option value="true">true (Replace existing files)</option>
+            </select>
           </fieldset>
+          <label for="api_token">API Bearer / Key (Required When Auth Enforced)</label>
+          <input id="api_token" type="password" placeholder="Optional unless auth is enforced" autocomplete="off" />
           <button type="submit">Create Service</button>
         </form>
         <div id="result-box" style="margin-top: 1rem;"></div>
       </section>
       <section class="card">
         <h2>Software Catalog ({len(entities)} Entities)</h2>
-        <table>
-          <thead><tr><th>Kind</th><th>Name</th><th>Type</th><th>Owner</th><th>Description</th></tr></thead>
-          <tbody id="catalog-body">{table_rows}</tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Kind</th><th>Name</th><th>Type</th><th>Owner</th><th>Description</th></tr></thead>
+            <tbody id="catalog-body">{table_rows}</tbody>
+          </table>
+        </div>
       </section>
     </div>
     <div class="card" style="margin-top: 2rem;">
@@ -501,16 +710,37 @@ def portal_home(request: Request) -> str:
     </div>
   </div>
   <script>
+    function authHeaders(extra = {{}}) {{
+      const token = (document.getElementById("api_token")?.value || "").trim();
+      return token ? Object.assign({{}}, extra, {{ "Authorization": `Bearer ${{token}}` }}) : extra;
+    }}
     const form = document.getElementById("scaffold-form");
     form.addEventListener("submit", async (e) => {{
       e.preventDefault();
       const body = new URLSearchParams(new FormData(form));
-      const res = await fetch("/api/scaffold", {{ method: "POST", body }});
+      const res = await fetch("/api/scaffold", {{ method: "POST", headers: authHeaders(), body }});
       const data = await res.json();
       const box = document.getElementById("result-box");
       if (res.ok) {{
-        const dlLink = data.download_url ? `<a class="download-btn" href="${{data.download_url}}">Download Scaffold Archive (.zip)</a>` : "";
+        const dlLink = data.download_url ? `<a class="download-btn" id="dl-archive-link" href="${{data.download_url}}">Download Scaffold Archive (.zip)</a>` : "";
         box.innerHTML = `${{dlLink}}<pre id="scaffold-result">${{JSON.stringify(data, null, 2)}}</pre>`;
+        const dlEl = document.getElementById("dl-archive-link");
+        if (dlEl) {{
+          dlEl.addEventListener("click", async (ev) => {{
+            const tok = (document.getElementById("api_token")?.value || "").trim();
+            if (!tok) return;
+            ev.preventDefault();
+            const zipRes = await fetch(data.download_url, {{ headers: authHeaders() }});
+            if (!zipRes.ok) return;
+            const blob = await zipRes.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${{data.service_name}}-scaffold.zip`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }});
+        }}
         const catRes = await fetch("/api/catalog");
         const catData = await catRes.json();
         document.querySelector("section:nth-child(2) h2").textContent = `Software Catalog (${{catData.count}} Entities)`;
@@ -526,7 +756,7 @@ def portal_home(request: Request) -> str:
           const features = JSON.parse(document.getElementById("predict-features").value);
           const res = await fetch("/predict", {{
             method: "POST",
-            headers: {{ "Content-Type": "application/json" }},
+            headers: authHeaders({{ "Content-Type": "application/json" }}),
             body: JSON.stringify({{ features }}),
           }});
           const data = await res.json();

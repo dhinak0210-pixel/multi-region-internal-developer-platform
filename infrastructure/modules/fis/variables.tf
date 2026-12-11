@@ -36,7 +36,7 @@ variable "eks_node_group_arn" {
 variable "workload_namespace" {
   description = "Kubernetes namespace targeted by pod disruption experiments"
   type        = string
-  default     = "mlops-serving"
+  default     = "mlops-production"
 }
 
 variable "pod_label_selector" {

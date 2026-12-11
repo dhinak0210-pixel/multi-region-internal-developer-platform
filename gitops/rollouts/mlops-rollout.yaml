@@ -2,7 +2,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
   name: mlops-inference-api
-  namespace: mlops-serving
+  namespace: mlops-production
   labels:
     app: mlops-inference-api
     app.kubernetes.io/part-of: atlasidp
@@ -22,6 +22,7 @@ spec:
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: mlops-inference-sa
+      automountServiceAccountToken: false
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
@@ -49,6 +50,9 @@ spec:
             limits:
               cpu: "2000m"
               memory: "4Gi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /ready
@@ -61,6 +65,9 @@ spec:
               port: http
             initialDelaySeconds: 20
             periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}
   strategy:
     canary:
       canaryService: mlops-inference-api-canary

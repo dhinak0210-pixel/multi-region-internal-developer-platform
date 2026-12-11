@@ -17,7 +17,7 @@
       "targetResourceType": "aws:eks:pod",
       "targetParametersFromTerraform": {
         "clusterIdentifier": "<FROM_TERRAFORM_OUTPUT:primary_eks_cluster_arn>",
-        "namespace": "mlops-serving",
+        "namespace": "mlops-production",
         "selectorType": "labelSelector",
         "selectorValue": "app=mlops-inference-api",
         "kubernetesServiceAccount": "fis-eks-sa"

@@ -2,7 +2,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: mlops-canary-slo-check
-  namespace: mlops-serving
+  namespace: mlops-production
   labels:
     app.kubernetes.io/part-of: atlasidp
 spec:

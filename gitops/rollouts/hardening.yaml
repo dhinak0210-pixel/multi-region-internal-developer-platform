@@ -1,0 +1,76 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mlops-inference-api-netpol
+  namespace: mlops-production
+  labels:
+    app: mlops-inference-api
+    app.kubernetes.io/part-of: atlasidp
+spec:
+  podSelector:
+    matchLabels:
+      app: mlops-inference-api
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 4318
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mlops-inference-api-pdb
+  namespace: mlops-production
+  labels:
+    app: mlops-inference-api
+    app.kubernetes.io/part-of: atlasidp
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: mlops-inference-api
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mlops-inference-api-hpa
+  namespace: mlops-production
+  labels:
+    app: mlops-inference-api
+    app.kubernetes.io/part-of: atlasidp
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: mlops-inference-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

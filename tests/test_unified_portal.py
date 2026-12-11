@@ -17,12 +17,34 @@ import main as unified_main
 client = TestClient(unified_main.app)
 
 
-def test_portal_and_mlops_routes() -> None:
-    assert client.get("/").status_code == 200
+def test_portal_and_mlops_routes(monkeypatch) -> None:
+    unified_main.portal_module._reset_rate_limiter()
+    home = client.get("/")
+    assert home.status_code == 200
+    assert '<meta name="viewport"' in home.text
+    assert "@media (max-width: 768px)" in home.text
+
     assert client.get("/healthcheck").json()["status"] == "ok"
+    monkeypatch.setenv("PORTAL_ENV", "vercel-uat")
+    hc = client.get("/healthcheck").json()
+    assert hc["portal"] == "vercel-uat"
+    assert hc["environment"] == "vercel-uat"
+    monkeypatch.delenv("PORTAL_ENV")
+
     assert client.get("/health").json()["status"] == "healthy"
     assert client.get("/ready").json()["status"] == "ready"
     assert client.get("/api/platform").json()["platform"] == "AtlasIDP"
+
+    cors_allowed = client.options(
+        "/predict",
+        headers={"Origin": "https://dhinak0210-pixel.github.io", "Access-Control-Request-Method": "POST"},
+    )
+    assert cors_allowed.headers.get("access-control-allow-origin") == "https://dhinak0210-pixel.github.io"
+    cors_blocked = client.options(
+        "/predict",
+        headers={"Origin": "https://evil-untrusted.example.com", "Access-Control-Request-Method": "POST"},
+    )
+    assert "access-control-allow-origin" not in cors_blocked.headers
 
     catalog = client.get("/api/catalog").json()
     assert catalog["count"] >= 1

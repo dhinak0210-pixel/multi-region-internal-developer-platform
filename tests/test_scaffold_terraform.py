@@ -25,6 +25,7 @@ client = TestClient(unified_main.app)
 @pytest.fixture
 def isolated_output(monkeypatch, tmp_path: Path) -> Path:
     """Direct scaffold output into a temporary directory during tests."""
+    unified_main.portal_module._reset_rate_limiter()
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(tmp_path))
     return tmp_path
@@ -220,3 +221,95 @@ def test_scaffold_rejects_invalid_and_privileged_inputs(
     payload.update(overrides)
     res = client.post("/api/scaffold", data=payload)
     assert res.status_code == 400
+
+
+def test_default_init_git_succeeds_without_global_gitconfig(monkeypatch, tmp_path: Path) -> None:
+    unified_main.portal_module._reset_rate_limiter()
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(tmp_path / "out"))
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+
+    res = client.post(
+        "/api/scaffold",
+        data={
+            "service_name": "no-gitconfig-svc",
+            "team_name": "mlops",
+            "environment": "dev",
+            "aws_region": "ap-south-1",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["output_mode"] in {"local-git", "local-no-git"}
+    assert (tmp_path / "out" / "no-gitconfig-svc" / "catalog-info.yaml").exists()
+
+
+def test_duplicate_scaffold_returns_409_unless_overwrite(isolated_output: Path) -> None:
+    payload = {
+        "service_name": "dup-check-svc",
+        "team_name": "mlops",
+        "environment": "dev",
+        "aws_region": "ap-south-1",
+        "init_git": "false",
+    }
+    first = client.post("/api/scaffold", data=payload)
+    assert first.status_code == 200
+
+    second = client.post("/api/scaffold", data=payload)
+    assert second.status_code == 409
+
+    payload["overwrite"] = "true"
+    third = client.post("/api/scaffold", data=payload)
+    assert third.status_code == 200
+
+
+def test_auth_rbac_and_rate_limiting(monkeypatch, tmp_path: Path) -> None:
+    unified_main.portal_module._reset_rate_limiter()
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("ATLASIDP_OUTPUT_BASE", str(tmp_path))
+    monkeypatch.setenv(
+        "ATLASIDP_RBAC_TOKENS_JSON",
+        '{"dev-token":{"subject":"alice","roles":["developer"]},"admin-token":{"subject":"bob","roles":["platform-admin"]}}',
+    )
+
+    unauth = client.post("/api/scaffold", data={"service_name": "auth-test-1"})
+    assert unauth.status_code == 401
+
+    bad = client.post("/api/scaffold", data={"service_name": "auth-test-1"}, headers={"Authorization": "Bearer wrong"})
+    assert bad.status_code == 401
+
+    prod_denied = client.post(
+        "/api/scaffold",
+        data={"service_name": "auth-test-1", "environment": "production", "init_git": "false"},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert prod_denied.status_code == 403
+
+    ok = client.post(
+        "/api/scaffold",
+        data={"service_name": "auth-test-2", "environment": "dev", "init_git": "false"},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["actor"] == "alice"
+
+    prod_ok = client.post(
+        "/api/scaffold",
+        data={"service_name": "auth-test-3", "environment": "production", "init_git": "false"},
+        headers={"X-API-Key": "admin-token"},
+    )
+    assert prod_ok.status_code == 200
+
+    # Rate limiter test
+    unified_main.portal_module._reset_rate_limiter()
+    monkeypatch.setenv("ATLASIDP_RATE_LIMIT_PER_MIN", "2")
+    monkeypatch.delenv("ATLASIDP_RBAC_TOKENS_JSON")
+    assert client.post("/predict", json={"features": [0.1, 0.2]}).status_code == 200
+    assert client.post("/predict", json={"features": [0.1, 0.2]}).status_code == 200
+    limited = client.post("/predict", json={"features": [0.1, 0.2]})
+    assert limited.status_code == 429
+    assert limited.headers.get("retry-after") == "60"

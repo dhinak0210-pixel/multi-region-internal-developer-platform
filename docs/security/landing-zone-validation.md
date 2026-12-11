@@ -15,14 +15,14 @@ Root
 
 Implemented Terraform modules:
 
-- [`infrastructure/modules/organizations/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/organizations/) — adopts existing Organizations or provisions a new Organization with `ALL` features and trusted service principals (`cloudtrail`, `config`, `guardduty`, `securityhub`, `access-analyzer`).
-- [`infrastructure/modules/organizational-units/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/organizational-units/) — manages `Security`, `Infrastructure`, `Development`, `Staging`, and `Production` OUs.
-- [`infrastructure/modules/service-control-policies/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/service-control-policies/) — creates and attaches SCPs (`deny-unauthorized-regions`, `deny-public-s3-and-unencrypted`, `protect-security-services`, `prevent-root-and-org-escape`).
-- [`infrastructure/modules/centralized-logging/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/centralized-logging/) — KMS CMK + encrypted, versioned S3 archive (`BucketOwnerEnforced`, Public Access Block enabled).
-- [`infrastructure/modules/cloudtrail/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/cloudtrail/) — multi-region, KMS-encrypted CloudTrail with log validation and encrypted CloudWatch Logs delivery.
-- [`infrastructure/modules/guardduty/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/guardduty/) — regional detectors with S3/EKS/EBS/RDS/Lambda protection and optional findings export + org delegated admin.
-- [`infrastructure/modules/security-hub/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/security-hub/) — FSBP v1.0.0 & CIS v1.4.0 standards + cross-region aggregator (`ap-south-1` <-> `ap-southeast-2`).
-- [`infrastructure/modules/account-security/`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/infrastructure/modules/account-security/) — account S3 Block Public Access, default EBS KMS encryption, CIS password policy, and IAM Access Analyzer.
+- [`infrastructure/modules/organizations/`](../../infrastructure/modules/organizations/) — adopts existing Organizations or provisions a new Organization with `ALL` features and trusted service principals (`cloudtrail`, `config`, `guardduty`, `securityhub`, `access-analyzer`).
+- [`infrastructure/modules/organizational-units/`](../../infrastructure/modules/organizational-units/) — manages `Security`, `Infrastructure`, `Development`, `Staging`, and `Production` OUs.
+- [`infrastructure/modules/service-control-policies/`](../../infrastructure/modules/service-control-policies/) — creates and attaches SCPs (`deny-unauthorized-regions`, `deny-public-s3-and-unencrypted`, `protect-security-services`, `prevent-root-and-org-escape`).
+- [`infrastructure/modules/centralized-logging/`](../../infrastructure/modules/centralized-logging/) — KMS CMK + encrypted, versioned S3 archive (`BucketOwnerEnforced`, Public Access Block enabled).
+- [`infrastructure/modules/cloudtrail/`](../../infrastructure/modules/cloudtrail/) — multi-region, KMS-encrypted CloudTrail with log validation and encrypted CloudWatch Logs delivery.
+- [`infrastructure/modules/guardduty/`](../../infrastructure/modules/guardduty/) — regional detectors with S3/EKS/EBS/RDS/Lambda protection and optional findings export + org delegated admin.
+- [`infrastructure/modules/security-hub/`](../../infrastructure/modules/security-hub/) — FSBP v1.0.0 & CIS v1.4.0 standards + cross-region aggregator (`ap-south-1` <-> `ap-southeast-2`).
+- [`infrastructure/modules/account-security/`](../../infrastructure/modules/account-security/) — account S3 Block Public Access, default EBS KMS encryption, CIS password policy, and IAM Access Analyzer.
 
 ## 2. Current Live AWS Account Status (`NOT EXECUTED / BLOCKED` for Org Governance)
 

@@ -4,3 +4,6 @@ kind: Kustomization
 resources:
   - mlops-rollout.yaml
   - analysis-template.yaml
+  - services.yaml
+  - ingress.yaml
+  - hardening.yaml

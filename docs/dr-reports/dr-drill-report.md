@@ -2,7 +2,7 @@
 
 > **Live AWS Multi-Region DR Status: `NOT EXECUTED / BLOCKED`**
 >
-> Local Kind self-healing (`5s`), Argo Rollouts canary rollback (`65s` total / `13s` abort), and `dr-failover.sh --dry-run` (`285s` simulated) have been executed locally (see [`DR_TEST_REPORT.md`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/DR_TEST_REPORT.md)).
+> Local Kind self-healing (`5s`), Argo Rollouts canary rollback (`65s` total / `13s` abort), and `dr-failover.sh --dry-run` (`285s` simulated) have been executed locally (see [`DR_TEST_REPORT.md`](../../DR_TEST_REPORT.md)).
 > Live AWS multi-region DR failover across `ap-south-1` and `ap-southeast-2` has **not** executed yet because parent Organization SCP `p-1gyd30e0` denies `ap-south-1` on account `319698060219` and paid staging EKS/Aurora infrastructure requires explicit owner budget approval.
 
 ## 1. Drill Metadata

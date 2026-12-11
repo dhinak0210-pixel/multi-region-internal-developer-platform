@@ -28,7 +28,7 @@ ACCOUNT_ID="${ACCOUNT_ID:-}"
 
 PRIMARY_EKS_CLUSTER="${PRIMARY_EKS_CLUSTER:-atlasidp-mumbai-eks}"
 DR_EKS_CLUSTER="${DR_EKS_CLUSTER:-atlasidp-sydney-eks}"
-NAMESPACE="${NAMESPACE:-mlops-serving}"
+NAMESPACE="${NAMESPACE:-mlops-production}"
 APP_LABEL="${APP_LABEL:-app=mlops-inference-api}"
 WORKLOAD_NAME="${WORKLOAD_NAME:-mlops-inference-api}"
 TARGET_REPLICAS="${TARGET_REPLICAS:-4}"
@@ -200,10 +200,9 @@ esac
 # ------------------------------------------------------------------------------
 log_step "Step 0: Preflight & Outage Timestamp Initialization"
 
-require_cmd aws
-require_cmd jq
-
 if [[ "${DRY_RUN}" != "true" ]]; then
+  require_cmd aws
+  require_cmd jq
   require_cmd kubectl
   require_cmd curl
   require_cmd dig
@@ -215,6 +214,11 @@ if [[ "${DRY_RUN}" != "true" ]]; then
   fi
   log_info "Authenticated AWS Account: ${ACCOUNT_ID}"
 else
+  for opt_cmd in aws jq; do
+    if ! command -v "${opt_cmd}" >/dev/null 2>&1; then
+      log_warn "[DRY-RUN] Optional CLI '${opt_cmd}' not found in PATH; continuing simulation."
+    fi
+  done
   ACCOUNT_ID="${ACCOUNT_ID:-dry-run-account}"
   DR_DB_CLUSTER_ARN="${DR_DB_CLUSTER_ARN:-arn:aws:rds:${DR_REGION}:${ACCOUNT_ID}:cluster:${DR_DB_CLUSTER_ID}}"
   HOSTED_ZONE_ID="${HOSTED_ZONE_ID:-DRY-RUN-ZONE}"

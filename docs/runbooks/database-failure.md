@@ -42,7 +42,7 @@ psql "$DATABASE_URL" -c "SELECT pid, now() - query_start AS duration, query FROM
      ```
    - Restart application pods if they are leaking connections.
 3. **Complete Regional DB Loss**:
-   - Initiate explicit cross-region promotion of the `ap-southeast-2` secondary cluster as part of [region-failure.md](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/runbooks/region-failure.md).
+   - Initiate explicit cross-region promotion of the `ap-southeast-2` secondary cluster as part of [region-failure.md](region-failure.md).
 
 ## 6. Validation Procedure
 - Confirm writer instance is `available` and accepting writes (`SELECT pg_is_in_recovery();` returns `f`).
