@@ -204,3 +204,15 @@ def test_kind_scripts_and_keycloak_realm_valid_and_secret_free() -> None:
     assert "atlasidp-portal" in client_ids
     assert client_ids["atlasidp-portal"]["publicClient"] is True
     assert client_ids["atlasidp-portal"]["attributes"]["pkce.code.challenge.method"] == "S256"
+
+
+def test_github_pages_probe_uses_interactive_demo_backend() -> None:
+    app_js = (REPO_ROOT / "docs" / "site" / "app.js").read_text(encoding="utf-8")
+    index_html = (REPO_ROOT / "docs" / "site" / "index.html").read_text(encoding="utf-8")
+    assert (
+        'const LIVE_API_BASE = "https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws";'
+        in app_js
+    )
+    assert 'const LIVE_API_BASE = "https://atlasidp-dhinak0210-pixels-projects.vercel.app";' not in app_js
+    assert 'id="api-target"' in index_html
+    assert "https://atlasidp-git-demo-dhinak0210-pixels-projects.vercel.app" in index_html

@@ -1,4 +1,19 @@
-const LIVE_API_BASE = "https://atlasidp-dhinak0210-pixels-projects.vercel.app";
+const LIVE_API_BASE = "https://wquifgncqob3xodilpqtctenve0jqvkf.lambda-url.ap-southeast-2.on.aws";
+
+function getActiveApiBase() {
+  const select = document.getElementById("api-target");
+  return select && select.value ? select.value : LIVE_API_BASE;
+}
+
+function updateActiveTargetLabel() {
+  const label = document.getElementById("api-target-url");
+  if (label) {
+    label.textContent = getActiveApiBase();
+  }
+}
+
+document.getElementById("api-target")?.addEventListener("change", updateActiveTargetLabel);
+updateActiveTargetLabel();
 
 document.querySelectorAll(".tab").forEach((button) => {
   button.addEventListener("click", () => {
@@ -18,11 +33,12 @@ document.querySelectorAll(".tab").forEach((button) => {
 
 async function runApiRequest(path, options = {}) {
   const output = document.getElementById("api-output");
-  output.textContent = `Requesting ${LIVE_API_BASE}${path} ...`;
+  const baseUrl = getActiveApiBase();
+  output.textContent = `Requesting ${baseUrl}${path} ...`;
   try {
-    const res = await fetch(`${LIVE_API_BASE}${path}`, options);
+    const res = await fetch(`${baseUrl}${path}`, options);
     const data = await res.json();
-    output.textContent = JSON.stringify(data, null, 2);
+    output.textContent = `HTTP ${res.status} (${baseUrl}${path})\n\n${JSON.stringify(data, null, 2)}`;
   } catch (err) {
     output.textContent = `Request error: ${String(err)}`;
   }

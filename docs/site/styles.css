@@ -235,7 +235,8 @@ h1 {
   margin-bottom: 0.3rem;
 }
 
-.form-row input {
+.form-row input,
+.form-row select {
   width: 100%;
   padding: 0.55rem 0.7rem;
   background: var(--bg);
