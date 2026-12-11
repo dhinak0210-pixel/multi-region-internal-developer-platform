@@ -59,8 +59,10 @@ def test_cloud_scaffold_preview(monkeypatch, tmp_path: Path) -> None:
     assert body["status"] == "created"
     assert body["output_mode"] == "cloud-ephemeral"
     assert body["git_commit"] == "cloud-ephemeral-preview"
-    assert body["files_created"] == 18
+    assert body["files_created"] == 25
+    assert body["terraform_enabled"] is True
     assert (tmp_path / "vercel-smoke-api" / "catalog-info.yaml").exists()
+    assert (tmp_path / "vercel-smoke-api" / "terraform" / "main.tf").exists()
 
 
 def test_scaffold_skips_compiled_pyc_files(monkeypatch, tmp_path: Path) -> None:
@@ -90,4 +92,4 @@ def test_scaffold_skips_compiled_pyc_files(monkeypatch, tmp_path: Path) -> None:
         },
     )
     assert res.status_code == 200
-    assert res.json()["files_created"] == 18
+    assert res.json()["files_created"] == 25

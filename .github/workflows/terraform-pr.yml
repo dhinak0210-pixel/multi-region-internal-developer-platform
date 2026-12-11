@@ -6,7 +6,9 @@ on:
       - main
     paths:
       - "infrastructure/**"
+      - "platform/terraform/**"
       - "security/checkov/.checkov.yaml"
+      - "security/scp/**"
       - ".github/workflows/terraform-pr.yml"
   workflow_dispatch:
 
@@ -21,7 +23,7 @@ env:
 
 jobs:
   terraform-fmt:
-    name: Terraform Format Check
+    name: Terraform Format & SCP Policy JSON Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,7 +35,13 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
 
       - name: Check Terraform formatting
-        run: terraform fmt -check -recursive -diff infrastructure
+        run: terraform fmt -check -recursive -diff infrastructure platform/terraform
+
+      - name: Validate SCP and FIS JSON syntax
+        run: |
+          for f in security/scp/*.json docs/dr-reports/fis-experiments.json; do
+            jq empty "$f"
+          done
 
   terraform-validate:
     name: Terraform Validate (${{ matrix.working-dir }})
@@ -48,13 +56,23 @@ jobs:
           - infrastructure/environments/production
           - infrastructure/environments/mumbai
           - infrastructure/environments/sydney
+          - infrastructure/modules/account-security
+          - infrastructure/modules/centralized-logging
+          - infrastructure/modules/cloudtrail
           - infrastructure/modules/database
           - infrastructure/modules/ecr
           - infrastructure/modules/eks
+          - infrastructure/modules/fis
+          - infrastructure/modules/guardduty
           - infrastructure/modules/iam
           - infrastructure/modules/monitoring
+          - infrastructure/modules/organizational-units
+          - infrastructure/modules/organizations
           - infrastructure/modules/s3-replication
+          - infrastructure/modules/security-hub
+          - infrastructure/modules/service-control-policies
           - infrastructure/modules/vpc
+          - platform/terraform/aws-free-lambda-portal
           - platform/terraform/backend-bootstrap
           - platform/terraform/phase1-test-bucket
     defaults:

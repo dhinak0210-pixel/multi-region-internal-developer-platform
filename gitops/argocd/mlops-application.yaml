@@ -11,21 +11,19 @@ spec:
   goTemplateOptions: ["missingkey=error"]
   generators:
     - list:
-        elements:
-          - cluster: mumbai-prod
-            overlay: mumbai
-            region: ap-south-1
-            server: https://eks-mumbai.atlasidp.internal
-            namespace: mlops-production
-            replicas: "4"
-            prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
-          - cluster: sydney-prod
-            overlay: sydney
-            region: ap-southeast-2
-            server: https://eks-sydney.atlasidp.internal
-            namespace: mlops-production
-            replicas: "4"
-            prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
+      elements:
+        - cluster: mumbai-prod
+          overlay: mumbai
+          region: ap-south-1
+          namespace: mlops-production
+          replicas: "4"
+          prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
+        - cluster: sydney-prod
+          overlay: sydney
+          region: ap-southeast-2
+          namespace: mlops-production
+          replicas: "4"
+          prometheusUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090
   template:
     metadata:
       name: "atlasidp-mlops-{{.cluster}}"
@@ -42,7 +40,8 @@ spec:
         targetRevision: main
         path: "gitops/clusters/{{.overlay}}"
       destination:
-        server: "{{.server}}"
+        # Registered in Argo CD via `argocd cluster add` using Terraform EKS outputs
+        name: "{{.cluster}}"
         namespace: "{{.namespace}}"
       syncPolicy:
         automated:

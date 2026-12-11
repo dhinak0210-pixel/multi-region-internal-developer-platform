@@ -24,7 +24,7 @@ MODE="${MODE:-failover}" # failover | switchover | promote-replica
 
 PRIMARY_REGION="${PRIMARY_REGION:-ap-south-1}"
 DR_REGION="${DR_REGION:-ap-southeast-2}"
-ACCOUNT_ID="${ACCOUNT_ID:-123456789012}"
+ACCOUNT_ID="${ACCOUNT_ID:-}"
 
 PRIMARY_EKS_CLUSTER="${PRIMARY_EKS_CLUSTER:-atlasidp-mumbai-eks}"
 DR_EKS_CLUSTER="${DR_EKS_CLUSTER:-atlasidp-sydney-eks}"
@@ -35,14 +35,14 @@ TARGET_REPLICAS="${TARGET_REPLICAS:-4}"
 
 GLOBAL_CLUSTER_ID="${GLOBAL_CLUSTER_ID:-atlasidp-global-db}"
 DR_DB_CLUSTER_ID="${DR_DB_CLUSTER_ID:-atlasidp-aurora-sydney}"
-DR_DB_CLUSTER_ARN="${DR_DB_CLUSTER_ARN:-arn:aws:rds:${DR_REGION}:${ACCOUNT_ID}:cluster:${DR_DB_CLUSTER_ID}}"
+DR_DB_CLUSTER_ARN="${DR_DB_CLUSTER_ARN:-}"
 DR_REPLICA_ID="${DR_REPLICA_ID:-atlasidp-rds-sydney-replica}"
 DYNAMODB_TABLE="${DYNAMODB_TABLE:-atlasidp-metadata}"
 
-HOSTED_ZONE_ID="${HOSTED_ZONE_ID:-Z0123456789ATLASIDP}"
-HEALTH_CHECK_ID="${HEALTH_CHECK_ID:-hc-ap-south-1-atlasidp-alb}"
+HOSTED_ZONE_ID="${HOSTED_ZONE_ID:-}"
+HEALTH_CHECK_ID="${HEALTH_CHECK_ID:-}"
 RECORD_NAME="${RECORD_NAME:-idp.atlasidp.internal}"
-DR_ALB_DNS="${DR_ALB_DNS:-dualstack.atlasidp-sydney-alb-123456789.ap-southeast-2.elb.amazonaws.com}"
+DR_ALB_DNS="${DR_ALB_DNS:-}"
 DR_ALB_HOSTED_ZONE_ID="${DR_ALB_HOSTED_ZONE_ID:-Z1GM3OXH4ZPM65}"
 PRIMARY_ENDPOINT="${PRIMARY_ENDPOINT:-https://idp.atlasidp.internal}"
 DR_ENDPOINT="${DR_ENDPOINT:-https://sydney.idp.atlasidp.internal}"
@@ -208,9 +208,18 @@ if [[ "${DRY_RUN}" != "true" ]]; then
   require_cmd curl
   require_cmd dig
   ACCOUNT_ID="$(aws sts get-caller-identity --query 'Account' --output text)"
-  DR_DB_CLUSTER_ARN="arn:aws:rds:${DR_REGION}:${ACCOUNT_ID}:cluster:${DR_DB_CLUSTER_ID}"
+  DR_DB_CLUSTER_ARN="${DR_DB_CLUSTER_ARN:-arn:aws:rds:${DR_REGION}:${ACCOUNT_ID}:cluster:${DR_DB_CLUSTER_ID}}"
+  if [[ -z "${HOSTED_ZONE_ID}" || -z "${HEALTH_CHECK_ID}" || -z "${DR_ALB_DNS}" ]]; then
+    log_error "Live failover requires HOSTED_ZONE_ID, HEALTH_CHECK_ID, and DR_ALB_DNS (pass via flags or env from Terraform outputs)."
+    exit 1
+  fi
   log_info "Authenticated AWS Account: ${ACCOUNT_ID}"
 else
+  ACCOUNT_ID="${ACCOUNT_ID:-dry-run-account}"
+  DR_DB_CLUSTER_ARN="${DR_DB_CLUSTER_ARN:-arn:aws:rds:${DR_REGION}:${ACCOUNT_ID}:cluster:${DR_DB_CLUSTER_ID}}"
+  HOSTED_ZONE_ID="${HOSTED_ZONE_ID:-DRY-RUN-ZONE}"
+  HEALTH_CHECK_ID="${HEALTH_CHECK_ID:-DRY-RUN-HEALTH-CHECK}"
+  DR_ALB_DNS="${DR_ALB_DNS:-dry-run-sydney-alb.ap-southeast-2.elb.amazonaws.com}"
   log_info "Running in --dry-run mode (no AWS or Kubernetes resources will be modified)."
 fi
 

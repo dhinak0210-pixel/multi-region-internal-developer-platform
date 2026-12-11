@@ -9,10 +9,12 @@ and scaffolds real MLOps services from `platform/templates/mlops-service/skeleto
 from __future__ import annotations
 
 import html
+import io
 import os
 import re
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,12 @@ CLOUD_OUTPUT_BASE = Path("/tmp/atlasidp-generated-services")
 GITHUB_REPO_URL = "https://github.com/dhinak0210-pixel/multi-region-internal-developer-platform"
 GITHUB_PAGES_URL = "https://dhinak0210-pixel.github.io/multi-region-internal-developer-platform/"
 
+VALID_ENVIRONMENTS = {"dev", "staging", "production"}
+VALID_AWS_REGIONS = {"ap-south-1", "ap-southeast-2"}
+VALID_APP_TYPES = {"inference-api", "batch-scoring"}
+VALID_STRATEGIES = {"canary", "rolling"}
+VALID_IAM_PROFILES = {"read-only-artifacts", "read-write-artifacts", "minimal-metrics"}
+
 
 def _is_cloud_runtime() -> bool:
     """Return True when running in a stateless PaaS container/serverless environment."""
@@ -45,6 +53,22 @@ def _get_output_base() -> Path:
     if _is_cloud_runtime():
         return CLOUD_OUTPUT_BASE
     return DEFAULT_OUTPUT_BASE
+
+
+def _parse_bool(value: str | bool, field_name: str) -> bool:
+    """Parse boolean form strings strictly, rejecting arbitrary values."""
+    if isinstance(value, bool):
+        return value
+    normalized = value.strip().lower()
+    if normalized in {"true", "1", "yes", "on"}:
+        return True
+    if normalized in {"false", "0", "no", "off"}:
+        return False
+    raise HTTPException(
+        status_code=400,
+        detail=f"Invalid boolean value for {field_name}: {value!r}",
+    )
+
 
 app = FastAPI(title="AtlasIDP Developer Portal", version="1.0.0")
 
@@ -88,13 +112,22 @@ SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git", ".venv"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
 
 
-def _render_skeleton(values: dict[str, str], output_dir: Path) -> list[str]:
+def _render_skeleton(values: dict[str, Any], output_dir: Path) -> list[str]:
+    terraform_enabled = bool(
+        values.get("enable_s3_bucket")
+        or values.get("enable_ecr_repository")
+        or values.get("enable_iam_role")
+    )
+    if not terraform_enabled and (output_dir / "terraform").exists():
+        shutil.rmtree(output_dir / "terraform")
+
     env = Environment(
         loader=FileSystemLoader(str(SKELETON_DIR)),
         variable_start_string="${{",
         variable_end_string="}}",
         block_start_string="{%",
         block_end_string="%}",
+        trim_blocks=True,
         keep_trailing_newline=True,
     )
     created_files: list[str] = []
@@ -103,6 +136,8 @@ def _render_skeleton(values: dict[str, str], output_dir: Path) -> list[str]:
             continue
         rel = src.relative_to(SKELETON_DIR)
         if any(part in SKIP_PARTS for part in rel.parts) or src.suffix in SKIP_SUFFIXES:
+            continue
+        if rel.parts[0] == "terraform" and not terraform_enabled:
             continue
         rel_posix = rel.as_posix()
         dst = output_dir / rel
@@ -143,21 +178,76 @@ def scaffold_service(
     cpu_limit: str = Form("500m"),
     memory_limit: str = Form("512Mi"),
     deployment_strategy: str = Form("canary"),
-    init_git: bool = Form(True),
+    enable_s3_bucket: str = Form("true"),
+    s3_noncurrent_expiration_days: int = Form(90),
+    enable_ecr_repository: str = Form("true"),
+    enable_iam_role: str = Form("true"),
+    iam_permission_profile: str = Form("read-only-artifacts"),
+    aws_account_id: str = Form(""),
+    owner_email: str = Form("mlops@atlasidp.internal"),
+    cost_center: str = Form("CC-MLOPS-001"),
+    init_git: str = Form("true"),
 ) -> JSONResponse:
-    """Render the MLOps service skeleton into a local repository directory."""
-    if not re.fullmatch(r"[a-z0-9-]+", service_name):
+    """Render the MLOps service skeleton (and optional Terraform module config) into a repository directory."""
+    if not re.fullmatch(r"[a-z0-9-]+", service_name) or len(service_name) > 40:
         raise HTTPException(
             status_code=400,
-            detail="service_name must match ^[a-z0-9-]+$",
+            detail="service_name must match ^[a-z0-9-]+$ and be at most 40 characters",
         )
-    if environment not in {"dev", "staging", "production"}:
-        raise HTTPException(status_code=400, detail="Invalid environment")
-    if aws_region not in {"ap-south-1", "ap-southeast-2"}:
-        raise HTTPException(status_code=400, detail="Invalid aws_region")
+    if not re.fullmatch(r"[a-z0-9-]+", team_name) or len(team_name) > 40:
+        raise HTTPException(
+            status_code=400,
+            detail="team_name must match ^[a-z0-9-]+$ and be at most 40 characters",
+        )
+    if environment not in VALID_ENVIRONMENTS:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid environment: allowed values are dev, staging, production",
+        )
+    if aws_region not in VALID_AWS_REGIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid aws_region: allowed regions are ap-south-1, ap-southeast-2",
+        )
+    if application_type not in VALID_APP_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid application_type: allowed values are inference-api, batch-scoring",
+        )
+    if deployment_strategy not in VALID_STRATEGIES:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid deployment_strategy: allowed values are canary, rolling",
+        )
+    if iam_permission_profile not in VALID_IAM_PROFILES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Invalid iam_permission_profile: allowed values are "
+                "read-only-artifacts, read-write-artifacts, minimal-metrics "
+                "(privileged/wildcard policies are disallowed)"
+            ),
+        )
+    cleaned_account_id = aws_account_id.strip()
+    if cleaned_account_id and not re.fullmatch(r"\d{12}", cleaned_account_id):
+        raise HTTPException(
+            status_code=400,
+            detail="aws_account_id must be a 12-digit AWS account ID or blank",
+        )
+    if s3_noncurrent_expiration_days < 7 or s3_noncurrent_expiration_days > 3650:
+        raise HTTPException(
+            status_code=400,
+            detail="s3_noncurrent_expiration_days must be between 7 and 3650",
+        )
+
+    s3_enabled = _parse_bool(enable_s3_bucket, "enable_s3_bucket")
+    ecr_enabled = _parse_bool(enable_ecr_repository, "enable_ecr_repository")
+    iam_enabled = _parse_bool(enable_iam_role, "enable_iam_role")
+    git_enabled = _parse_bool(init_git, "init_git")
+    terraform_enabled = s3_enabled or ecr_enabled or iam_enabled
 
     output_dir = _get_output_base() / service_name
-    values = {
+    values: dict[str, Any] = {
         "service_name": service_name,
         "team_name": team_name,
         "environment": environment,
@@ -166,12 +256,20 @@ def scaffold_service(
         "cpu_limit": cpu_limit,
         "memory_limit": memory_limit,
         "deployment_strategy": deployment_strategy,
+        "enable_s3_bucket": s3_enabled,
+        "s3_noncurrent_expiration_days": s3_noncurrent_expiration_days,
+        "enable_ecr_repository": ecr_enabled,
+        "enable_iam_role": iam_enabled,
+        "iam_permission_profile": iam_permission_profile,
+        "aws_account_id": cleaned_account_id,
+        "owner_email": owner_email.strip() or "mlops@atlasidp.internal",
+        "cost_center": cost_center.strip() or "CC-MLOPS-001",
     }
     created_files = _render_skeleton(values, output_dir)
 
     git_commit: str | None = None
     output_mode = "local-git"
-    if init_git and not _is_cloud_runtime() and shutil.which("git") is not None:
+    if git_enabled and not _is_cloud_runtime() and shutil.which("git") is not None:
         if not (output_dir / ".git").exists():
             subprocess.run(["git", "init", "-b", "main"], cwd=output_dir, check=True, capture_output=True)
         subprocess.run(["git", "add", "."], cwd=output_dir, check=True, capture_output=True)
@@ -185,7 +283,7 @@ def scaffold_service(
             )
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=output_dir, check=True, capture_output=True, text=True)
         git_commit = head.stdout.strip()
-    elif init_git:
+    elif git_enabled:
         output_mode = "cloud-ephemeral"
         git_commit = "cloud-ephemeral-preview"
 
@@ -197,9 +295,47 @@ def scaffold_service(
             "output_mode": output_mode,
             "files_created": len(created_files),
             "generated_files": created_files,
+            "terraform_enabled": terraform_enabled,
+            "requested_resources": {
+                "s3_bucket": s3_enabled,
+                "ecr_repository": ecr_enabled,
+                "iam_role": iam_enabled,
+                "iam_permission_profile": iam_permission_profile if iam_enabled else None,
+            },
+            "download_url": f"/api/scaffold/download/{service_name}.zip",
+            "note": "Scaffold files generated without executing terraform apply. Review and approve Terraform plan separately.",
             "git_commit": git_commit,
             "catalog_entity": f"component:default/{service_name}",
         }
+    )
+
+
+@app.get("/api/scaffold/download/{service_name}.zip")
+def download_scaffold(service_name: str) -> Response:
+    """Download a scaffolded MLOps service directory as a portable ZIP archive."""
+    if not re.fullmatch(r"[a-z0-9-]+", service_name) or len(service_name) > 40:
+        raise HTTPException(status_code=400, detail="Invalid service_name")
+
+    service_dir = _get_output_base() / service_name
+    if not service_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Scaffolded service '{service_name}' not found")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(service_dir.rglob("*")):
+            if not file_path.is_file():
+                continue
+            rel = file_path.relative_to(service_dir)
+            if ".git" in rel.parts:
+                continue
+            zf.write(file_path, arcname=f"{service_name}/{rel.as_posix()}")
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{service_name}-scaffold.zip"',
+        },
     )
 
 
@@ -253,10 +389,13 @@ def portal_home(request: Request) -> str:
     input, select {{ width: 100%; padding: 0.5rem; margin-top: 0.25rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; box-sizing: border-box; }}
     button {{ margin-top: 1.25rem; width: 100%; padding: 0.75rem; background: #0284c7; color: #fff; font-weight: 600; border: none; border-radius: 6px; cursor: pointer; }}
     button:hover {{ background: #0369a1; }}
+    .download-btn {{ display: inline-block; margin-bottom: 0.5rem; color: #38bdf8; font-weight: 600; text-decoration: none; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 0.88rem; }}
     th, td {{ text-align: left; padding: 0.5rem; border-bottom: 1px solid #334155; }}
     th {{ color: #38bdf8; }}
     pre {{ background: #020617; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }}
+    fieldset {{ border: 1px solid #334155; border-radius: 8px; margin-top: 1rem; padding: 0.75rem 1rem; }}
+    legend {{ color: #38bdf8; font-size: 0.85rem; padding: 0 0.4rem; }}
   </style>
 </head>
 <body>
@@ -275,7 +414,7 @@ def portal_home(request: Request) -> str:
         <h2>Create MLOps Service</h2>
         <form id="scaffold-form">
           <label for="service_name">Service Name</label>
-          <input id="service_name" name="service_name" type="text" required pattern="[a-z0-9\\-]+" placeholder="fraud-scoring-api" />
+          <input id="service_name" name="service_name" type="text" required pattern="[a-z0-9\\-]+" maxlength="40" placeholder="fraud-scoring-api" />
           <label for="team_name">Team Name</label>
           <select id="team_name" name="team_name">
             <option value="mlops">mlops</option>
@@ -308,6 +447,34 @@ def portal_home(request: Request) -> str:
             <option value="canary">canary</option>
             <option value="rolling">rolling</option>
           </select>
+          <fieldset>
+            <legend>AWS Terraform Resource Requests (Plan Only)</legend>
+            <label for="enable_s3_bucket">Model Artifacts S3 Bucket (KMS)</label>
+            <select id="enable_s3_bucket" name="enable_s3_bucket">
+              <option value="true" selected>true (Create encrypted S3 bucket)</option>
+              <option value="false">false (Skip S3 bucket)</option>
+            </select>
+            <label for="enable_ecr_repository">Private ECR Repository</label>
+            <select id="enable_ecr_repository" name="enable_ecr_repository">
+              <option value="true" selected>true (Create private ECR repo)</option>
+              <option value="false">false (Skip ECR repo)</option>
+            </select>
+            <label for="enable_iam_role">Workload IAM Role (IRSA / Pod Identity)</label>
+            <select id="enable_iam_role" name="enable_iam_role">
+              <option value="true" selected>true (Create least-privilege role)</option>
+              <option value="false">false (Skip IAM role)</option>
+            </select>
+            <label for="iam_permission_profile">IAM Permission Profile</label>
+            <select id="iam_permission_profile" name="iam_permission_profile">
+              <option value="read-only-artifacts" selected>read-only-artifacts</option>
+              <option value="read-write-artifacts">read-write-artifacts</option>
+              <option value="minimal-metrics">minimal-metrics</option>
+            </select>
+            <label for="owner_email">Owner Email Tag</label>
+            <input id="owner_email" name="owner_email" type="text" value="mlops@atlasidp.internal" />
+            <label for="cost_center">Cost Center Tag</label>
+            <input id="cost_center" name="cost_center" type="text" value="CC-MLOPS-001" />
+          </fieldset>
           <button type="submit">Create Service</button>
         </form>
         <div id="result-box" style="margin-top: 1rem;"></div>
@@ -342,7 +509,8 @@ def portal_home(request: Request) -> str:
       const data = await res.json();
       const box = document.getElementById("result-box");
       if (res.ok) {{
-        box.innerHTML = `<pre id="scaffold-result">${{JSON.stringify(data, null, 2)}}</pre>`;
+        const dlLink = data.download_url ? `<a class="download-btn" href="${{data.download_url}}">Download Scaffold Archive (.zip)</a>` : "";
+        box.innerHTML = `${{dlLink}}<pre id="scaffold-result">${{JSON.stringify(data, null, 2)}}</pre>`;
         const catRes = await fetch("/api/catalog");
         const catData = await catRes.json();
         document.querySelector("section:nth-child(2) h2").textContent = `Software Catalog (${{catData.count}} Entities)`;

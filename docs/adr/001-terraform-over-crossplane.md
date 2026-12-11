@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-AtlasIDP requires provisioning and managing foundational AWS infrastructure across multiple regions (`us-east-1` and `us-west-2`), including VPCs, Transit Gateways, EKS clusters, Aurora PostgreSQL Global Databases, Route 53, and IAM/IRSA roles. We evaluated two primary Infrastructure-as-Code (IaC) approaches:
+AtlasIDP requires provisioning and managing foundational AWS infrastructure across multiple regions (`ap-south-1` and `ap-southeast-2`), including VPCs, EKS clusters, Aurora PostgreSQL Global Databases, S3/ECR CRR, Route 53, and IAM/IRSA roles. We evaluated two primary Infrastructure-as-Code (IaC) approaches:
 1. **Terraform** (with S3/DynamoDB remote state and modular structure).
 2. **Crossplane** (Kubernetes-native control plane managing AWS resources via CRDs).
 

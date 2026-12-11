@@ -109,7 +109,7 @@ variable "create_github_oidc_provider" {
 variable "github_repositories" {
   description = "GitHub repositories permitted to assume the CI/CD OIDC role"
   type        = list(string)
-  default     = ["atlasidp/atlasidp", "atlasidp/platform-gitops"]
+  default     = ["dhinak0210-pixel/multi-region-internal-developer-platform"]
 }
 
 variable "terraform_state_bucket_name" {

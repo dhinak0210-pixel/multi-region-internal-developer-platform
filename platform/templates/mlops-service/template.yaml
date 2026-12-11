@@ -3,13 +3,14 @@ kind: Template
 metadata:
   name: create-mlops-service
   title: Create MLOps Service
-  description: Provision a production-ready FastAPI MLOps service with Kubernetes manifests, Helm chart, CI/CD, and Grafana dashboard.
+  description: Provision a production-ready FastAPI MLOps service with Kubernetes manifests, Helm chart, optional AWS Terraform resources (S3, ECR, IRSA IAM), CI/CD, and Grafana dashboard.
   tags:
     - python
     - fastapi
     - mlops
     - aws
     - eks
+    - terraform
 spec:
   owner: group:platform-engineering
   type: service
@@ -25,10 +26,12 @@ spec:
           title: Service Name
           type: string
           pattern: "^[a-z0-9-]+$"
+          maxLength: 40
           description: Lowercase alphanumeric and hyphens only (e.g., fraud-scoring-api)
         team_name:
           title: Team Name
           type: string
+          pattern: "^[a-z0-9-]+$"
           default: mlops
         environment:
           title: Environment
@@ -60,6 +63,44 @@ spec:
           type: string
           enum: [canary, rolling]
           default: canary
+    - title: AWS Resource Provisioning (Terraform — Plan Only Until Approved)
+      properties:
+        enable_s3_bucket:
+          title: Provision KMS-Encrypted Model Artifacts S3 Bucket
+          type: boolean
+          default: true
+        s3_noncurrent_expiration_days:
+          title: S3 Noncurrent Version Retention (Days)
+          type: integer
+          minimum: 7
+          maximum: 3650
+          default: 90
+        enable_ecr_repository:
+          title: Provision Private Amazon ECR Repository
+          type: boolean
+          default: true
+        enable_iam_role:
+          title: Provision Least-Privilege IRSA / Pod Identity IAM Role
+          type: boolean
+          default: true
+        iam_permission_profile:
+          title: IAM Service Role Permission Profile (Wildcard/Admin Blocked)
+          type: string
+          enum: [read-only-artifacts, read-write-artifacts, minimal-metrics]
+          default: read-only-artifacts
+        aws_account_id:
+          title: Target AWS Account ID (Optional 12-Digit ID; CI Uses OIDC)
+          type: string
+          pattern: "^(\\d{12})?$"
+          default: ""
+        owner_email:
+          title: Service Owner Email Tag
+          type: string
+          default: mlops@atlasidp.internal
+        cost_center:
+          title: FinOps Cost Center Tag
+          type: string
+          default: CC-MLOPS-001
     - title: Repository Location
       required:
         - repoUrl
@@ -74,7 +115,7 @@ spec:
 
   steps:
     - id: fetch-base
-      name: Fetch MLOps Service Skeleton
+      name: Fetch MLOps Service Skeleton & Terraform Config
       action: fetch:template
       input:
         url: ./skeleton
@@ -87,6 +128,14 @@ spec:
           cpu_limit: ${{ parameters.cpu_limit }}
           memory_limit: ${{ parameters.memory_limit }}
           deployment_strategy: ${{ parameters.deployment_strategy }}
+          enable_s3_bucket: ${{ parameters.enable_s3_bucket }}
+          s3_noncurrent_expiration_days: ${{ parameters.s3_noncurrent_expiration_days }}
+          enable_ecr_repository: ${{ parameters.enable_ecr_repository }}
+          enable_iam_role: ${{ parameters.enable_iam_role }}
+          iam_permission_profile: ${{ parameters.iam_permission_profile }}
+          aws_account_id: ${{ parameters.aws_account_id }}
+          owner_email: ${{ parameters.owner_email }}
+          cost_center: ${{ parameters.cost_center }}
 
     - id: publish
       name: Publish to GitHub

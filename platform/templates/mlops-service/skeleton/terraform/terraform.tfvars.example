@@ -1,0 +1,13 @@
+service_name = "${{ values.service_name }}"
+team_name    = "${{ values.team_name }}"
+environment  = "${{ values.environment }}"
+aws_region   = "${{ values.aws_region }}"
+owner_email  = "${{ values.owner_email }}"
+cost_center  = "${{ values.cost_center }}"
+{% if values.enable_s3_bucket %}
+s3_noncurrent_expiration_days = ${{ values.s3_noncurrent_expiration_days }}
+{% endif %}
+{% if values.enable_iam_role %}
+eks_oidc_provider_arn = ""
+eks_oidc_provider_url = ""
+{% endif %}

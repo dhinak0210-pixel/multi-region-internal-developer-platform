@@ -2,25 +2,43 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "DenyDisablingS3PublicAccessBlock",
+      "Sid": "DenyDeletingS3PublicAccessBlock",
       "Effect": "Deny",
       "Action": [
-        "s3:PutAccountPublicAccessBlock",
-        "s3:PutBucketPublicAccessBlock",
-        "s3:DeletePublicAccessBlock"
+        "s3:DeletePublicAccessBlock",
+        "s3:DeleteAccountPublicAccessBlock"
       ],
       "Resource": "*",
       "Condition": {
-        "Bool": {
-          "aws:SecureTransport": "true"
-        },
         "ArnNotLike": {
-          "aws:PrincipalArn": "arn:aws:iam::*:role/AtlasIDP-BreakGlassAdmin"
+          "aws:PrincipalArn": [
+            "arn:aws:iam::*:role/OrganizationAccountAccessRole",
+            "arn:aws:iam::*:role/AtlasIDP-BreakGlassAdmin",
+            "arn:aws:iam::*:role/AtlasIDP-SecurityAdmin"
+          ]
         }
       }
     },
     {
-      "Sid": "DenyPublicS3BucketACLAndPolicy",
+      "Sid": "RestrictS3AccountPublicAccessBlockChanges",
+      "Effect": "Deny",
+      "Action": [
+        "s3:PutAccountPublicAccessBlock"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": [
+            "arn:aws:iam::*:role/OrganizationAccountAccessRole",
+            "arn:aws:iam::*:role/AtlasIDP-BreakGlassAdmin",
+            "arn:aws:iam::*:role/*terraform*",
+            "arn:aws:iam::*:role/*github-cicd-role"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "DenyPublicS3ACLs",
       "Effect": "Deny",
       "Action": [
         "s3:PutBucketAcl",
@@ -38,22 +56,14 @@
       }
     },
     {
-      "Sid": "DenyUnencryptedS3PutObject",
-      "Effect": "Deny",
-      "Action": "s3:PutObject",
-      "Resource": "*",
-      "Condition": {
-        "Null": {
-          "s3:x-amz-server-side-encryption": "true"
-        }
-      }
-    },
-    {
       "Sid": "DenyInvalidS3EncryptionAlgorithm",
       "Effect": "Deny",
       "Action": "s3:PutObject",
       "Resource": "*",
       "Condition": {
+        "Null": {
+          "s3:x-amz-server-side-encryption": "false"
+        },
         "StringNotEquals": {
           "s3:x-amz-server-side-encryption": [
             "AES256",
@@ -70,6 +80,31 @@
       "Condition": {
         "Bool": {
           "aws:SecureTransport": "false"
+        }
+      }
+    },
+    {
+      "Sid": "DenyUnencryptedEBSVolumes",
+      "Effect": "Deny",
+      "Action": "ec2:CreateVolume",
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "ec2:Encrypted": "false"
+        }
+      }
+    },
+    {
+      "Sid": "DenyUnencryptedRDSStorage",
+      "Effect": "Deny",
+      "Action": [
+        "rds:CreateDBInstance",
+        "rds:CreateDBCluster"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "rds:StorageEncrypted": "false"
         }
       }
     }

@@ -18,7 +18,7 @@ spec:
         app: mlops-inference-api
       annotations:
         prometheus.io/scrape: "true"
-        prometheus.io/port: "8080"
+        prometheus.io/port: "8000"
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: mlops-inference-sa
@@ -35,11 +35,11 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 8000
               protocol: TCP
           env:
             - name: MODEL_BUCKET
-              value: "atlasidp-ml-artifacts-prod"
+              value: "atlasidp-model-artifacts-prod"
             - name: LOG_LEVEL
               value: "INFO"
           resources:
@@ -51,13 +51,13 @@ spec:
               memory: "4Gi"
           readinessProbe:
             httpGet:
-              path: /healthz/ready
+              path: /ready
               port: http
             initialDelaySeconds: 10
             periodSeconds: 5
           livenessProbe:
             httpGet:
-              path: /healthz/live
+              path: /health
               port: http
             initialDelaySeconds: 20
             periodSeconds: 10

@@ -13,4 +13,4 @@ db_deletion_protection     = true
 db_skip_final_snapshot     = true
 create_github_cicd_role    = false
 enable_budget_alert        = false
-alert_email_addresses      = ["platform-sre@example.com"]
+alert_email_addresses      = ["platform-sre@atlasidp.internal"]

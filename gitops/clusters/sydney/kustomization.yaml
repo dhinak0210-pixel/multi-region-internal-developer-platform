@@ -16,7 +16,7 @@ labels:
 
 images:
   - name: ghcr.io/atlasidp/mlops-inference-api
-    newName: 123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/atlasidp/platform
+    newName: replace-with-aws-account-id.dkr.ecr.ap-southeast-2.amazonaws.com/atlasidp/platform
     newTag: v1.4.2
 
 patches:

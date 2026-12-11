@@ -1,41 +1,47 @@
 # AtlasIDP Disaster Recovery (DR) Drill Report
 
+> **Live AWS Multi-Region DR Status: `NOT EXECUTED / BLOCKED`**
+>
+> Local Kind self-healing (`5s`), Argo Rollouts canary rollback (`65s` total / `13s` abort), and `dr-failover.sh --dry-run` (`285s` simulated) have been executed locally (see [`DR_TEST_REPORT.md`](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/DR_TEST_REPORT.md)).
+> Live AWS multi-region DR failover across `ap-south-1` and `ap-southeast-2` has **not** executed yet because parent Organization SCP `p-1gyd30e0` denies `ap-south-1` on account `319698060219` and paid staging EKS/Aurora infrastructure requires explicit owner budget approval.
+
 ## 1. Drill Metadata
+
 | Field | Value |
 | :--- | :--- |
-| **Drill Date** | YYYY-MM-DD |
-| **Incident Commander** | `<Name>` |
-| **Primary Region** | `us-east-1` |
-| **Secondary (DR) Region** | `us-west-2` |
-| **Target RTO / RPO** | RTO < 15 minutes / RPO < 1 minute |
+| **Live AWS Drill Date** | `NOT EXECUTED` |
+| **Incident Commander** | `Pending Staging Authorization` |
+| **Primary Region** | `ap-south-1` (Mumbai) |
+| **Secondary (DR) Region** | `ap-southeast-2` (Sydney) |
+| **Platform Targets** | Enterprise Ceiling: `< 60m` RTO / `< 15m` RPO \| Internal SLO: `< 30m` RTO / `< 5m` RPO \| Aurora Drill Stretch: `< 15m` RTO / `< 1m` RPO |
 
-## 2. RTO & RPO Formulas
-- **RTO (Recovery Time Objective)**:
-  $$\text{RTO}_{\text{actual}} = T_{\text{service\_restored\_usw2}} - T_{\text{outage\_detected\_use1}}$$
-- **RPO (Recovery Point Objective)**:
-  $$\text{RPO}_{\text{actual}} = T_{\text{last\_committed\_tx\_use1}} - T_{\text{latest\_replicated\_tx\_usw2}}$$
+## 2. RTO & RPO Measurement Formulas
 
-## 3. Failover Execution Steps
-### A. Route 53 DNS Failover
-1. Simulate or trigger failure of `us-east-1` ALB health check.
-2. Verify Route 53 health check transitions to `Unhealthy` (3x 30s intervals = ~90s).
-3. Confirm DNS resolution for `idp.atlas.internal` shifts to `us-west-2` ALB.
+$$\text{RTO}_{\text{actual}} = T_{\text{service\_restored\_ap\_southeast\_2}} - T_{\text{outage\_detected\_ap\_south\_1}}$$
 
-### B. Aurora Global Database Promotion
-1. Record `AuroraGlobalDBReplicationLag` prior to failover.
-2. Execute `aws rds failover-global-cluster` targeting `atlas-idp-aurora-usw2`.
-3. Verify `SELECT pg_is_in_recovery();` returns `f` on `us-west-2`.
+$$\text{RPO}_{\text{actual}} = T_{\text{last\_committed\_tx\_ap\_south\_1}} - T_{\text{latest\_replicated\_tx\_ap\_southeast\_2}}$$
 
-## 4. AWS Fault Injection Service (FIS) Experiment Checklist
-- [ ] **FIS-01**: Terminate 50% of `workload-ng` EC2 instances in `us-east-1` (verify Karpenter/ASG recovery).
-- [ ] **FIS-02**: Inject network blackhole to `us-east-1` ALB to trigger Route 53 failover.
-- [ ] **FIS-03**: Force Aurora writer failover in `us-east-1` and measure application reconnect time.
-- [ ] **FIS-04**: Verify `us-west-2` EKS cluster scales up and ArgoCD reports `Synced` / `Healthy`.
+## 3. Planned Controlled Staging DR Procedure
 
-## 5. Observed Results & Action Items
-| Metric | Target | Actual | Status |
+### Test A — Primary Region Application & Route 53 Failover
+1. Verify Mumbai (`ap-south-1`) and Sydney (`ap-southeast-2`) ALB/EKS `/health` endpoints return `200 OK`.
+2. Execute `FIS-05` (`aws:network:disrupt-connectivity` on Mumbai public ingress subnets) in `staging`.
+3. Observe Route 53 health check transition to `Unhealthy` (`3 x 30s`) and DNS resolution shift for `staging.idp.atlasidp.internal`.
+
+### Test B — Aurora Global Database Promotion
+1. Record baseline `AuroraGlobalDBReplicationLag` between `atlasidp-staging-mumbai-aurora` and `atlasidp-staging-sydney-aurora`.
+2. Execute explicit promotion via `./docs/dr-reports/dr-failover.sh --mode failover` (`aws rds failover-global-cluster` / `remove-from-global-cluster`). *(Cross-region Aurora promotion is scripted/manual, not automatic multi-writer failover.)*
+3. Confirm `SELECT pg_is_in_recovery();` returns `f` on Sydney.
+
+### Test C & D — DNS Validation & S3/ECR CRR Replication
+1. Upload versioned test model object to `s3_artifacts_primary` in `ap-south-1` and record S3 `ReplicationStatus = COMPLETED` timestamp in `ap-southeast-2`.
+2. Verify Sydney pods pull replicated image digest from `ecr_dr` without cross-region dependency on Mumbai.
+
+## 4. Live AWS Staging Scorecard (`NOT EXECUTED / BLOCKED`)
+
+| Metric / Scenario | Ceiling Target | Measured Live Result | Status |
 | :--- | :--- | :--- | :--- |
-| **RTO** | < 15m | `TBD` | Pending |
-| **RPO** | < 1m | `TBD` | Pending |
-
-- **Action Items**: *(List any gaps, manual steps, or alert tuning identified during the drill.)*
+| **Test A — App & Ingress Failover RTO** | `< 60m` | `NOT EXECUTED` | `BLOCKED` |
+| **Test B — Aurora Global DB Promotion RTO / RPO** | `< 60m` / `< 15m` | `NOT EXECUTED` | `BLOCKED` |
+| **Test C — Route 53 Health Check Failover** | `< 60m` | `NOT EXECUTED` | `BLOCKED` |
+| **Test D — S3 Model Artifact CRR Lag RPO** | `< 15m` | `NOT EXECUTED` | `BLOCKED` |

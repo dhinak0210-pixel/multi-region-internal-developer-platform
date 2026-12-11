@@ -39,6 +39,33 @@ jobs:
 
       - name: Run pytest suite
         run: PYTHONPATH=. pytest -v
+{% if values.enable_s3_bucket or values.enable_ecr_repository or values.enable_iam_role %}
+
+  terraform-validate:
+    name: Terraform Validate & Security Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform Format Check & Validate
+        working-directory: terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+      - name: Checkov IaC Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+{% endif %}
 
   build-and-scan:
     name: Build & Trivy Vulnerability Scan

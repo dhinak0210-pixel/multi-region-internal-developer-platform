@@ -18,7 +18,7 @@ This runbook covers security incidents within AtlasIDP, including:
 ## 4. Investigation Commands
 ```bash
 # Check GuardDuty findings
-aws guardduty list-findings --detector-id <detector-id> --region us-east-1
+aws guardduty list-findings --detector-id <detector-id> --region ap-south-1
 
 # Query CloudTrail for suspicious IAM/STS activity
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=AssumeRole --max-results 20

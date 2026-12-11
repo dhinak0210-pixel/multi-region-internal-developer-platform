@@ -9,14 +9,18 @@
         "budgets:*",
         "ce:*",
         "cloudfront:*",
+        "cur:*",
         "globalaccelerator:*",
         "health:*",
         "iam:*",
         "organizations:*",
+        "pricing:*",
         "route53:*",
         "route53domains:*",
         "s3:GetAccountPublicAccessBlock",
         "s3:ListAllMyBuckets",
+        "securityhub:DescribeHub",
+        "shield:*",
         "sts:*",
         "support:*",
         "trustedadvisor:*",
@@ -35,7 +39,8 @@
         "ArnNotLike": {
           "aws:PrincipalArn": [
             "arn:aws:iam::*:role/OrganizationAccountAccessRole",
-            "arn:aws:iam::*:role/AtlasIDP-BreakGlassAdmin"
+            "arn:aws:iam::*:role/AtlasIDP-BreakGlassAdmin",
+            "arn:aws:iam::*:role/AtlasIDP-SecurityAdmin"
           ]
         }
       }

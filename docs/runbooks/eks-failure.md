@@ -13,13 +13,13 @@ This runbook covers failures in the Amazon EKS cluster, including:
 - **Synthetic Checks**: External health check on Backstage IDP or sample microservice returning `502`/`503`/`504`.
 
 ## 3. Severity
-- **SEV-1 (Critical)**: Control plane completely unreachable in primary region (`us-east-1`) or >50% of worker nodes `NotReady` causing production outage.
+- **SEV-1 (Critical)**: Control plane completely unreachable in primary region (`ap-south-1`) or >50% of worker nodes `NotReady` causing production outage.
 - **SEV-2 (High)**: Single AZ node group failure or autoscaler stuck, degraded capacity without full outage.
 
 ## 4. Investigation Commands
 ```bash
 # Set context to the affected cluster
-aws eks update-kubeconfig --region us-east-1 --name atlas-idp-prod-use1
+aws eks update-kubeconfig --region ap-south-1 --name atlasidp-mumbai-eks
 
 # Check node status and conditions
 kubectl get nodes -o wide
@@ -34,7 +34,7 @@ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=100
 kubectl get events -A --sort-by='.lastTimestamp' | tail -n 30
 
 # Check AWS EC2 / ASG status for managed node groups
-aws eks describe-nodegroup --cluster-name atlas-idp-prod-use1 --nodegroup-name workload-ng --region us-east-1
+aws eks describe-nodegroup --cluster-name atlasidp-mumbai-eks --nodegroup-name workload-ng --region ap-south-1
 ```
 
 ## 5. Recovery Steps
@@ -46,7 +46,7 @@ aws eks describe-nodegroup --cluster-name atlas-idp-prod-use1 --nodegroup-name w
      ```
    - Terminate the unhealthy EC2 instance so the Managed Node Group / ASG replaces it:
      ```bash
-     aws ec2 terminate-instances --instance-ids <instance-id> --region us-east-1
+     aws ec2 terminate-instances --instance-ids <instance-id> --region ap-south-1
      ```
 2. **VPC CNI / CoreDNS Failure**:
    - Restart the affected DaemonSet/Deployment:
@@ -55,8 +55,8 @@ aws eks describe-nodegroup --cluster-name atlas-idp-prod-use1 --nodegroup-name w
      kubectl rollout restart deployment/coredns -n kube-system
      ```
 3. **EKS Control Plane Unreachable**:
-   - Verify AWS Health Dashboard for EKS service events in `us-east-1`.
-   - If the control plane is unresponsive for >10 minutes, initiate **Regional Failover** to `us-west-2` using [region-failure.md](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/runbooks/region-failure.md).
+   - Verify AWS Health Dashboard for EKS service events in `ap-south-1`.
+   - If the control plane is unresponsive for >10 minutes, initiate **Regional Failover** to `ap-southeast-2` using [region-failure.md](file:///home/dhina/Multi-Region%20Self-Service%20Internal%20Developer%20Platform%20on%20AWS/docs/runbooks/region-failure.md).
 
 ## 6. Validation Procedure
 - Confirm all nodes report `Ready`: `kubectl get nodes`

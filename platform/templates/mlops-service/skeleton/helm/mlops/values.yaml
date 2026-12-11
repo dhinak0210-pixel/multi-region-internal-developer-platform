@@ -1,7 +1,7 @@
 replicaCount: {% if values.environment == 'production' %}3{% elif values.environment == 'staging' %}2{% else %}1{% endif %}
 
 image:
-  repository: 123456789012.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}
+  repository: {% if values.aws_account_id %}${{ values.aws_account_id }}{% else %}replace-with-aws-account-id{% endif %}.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 

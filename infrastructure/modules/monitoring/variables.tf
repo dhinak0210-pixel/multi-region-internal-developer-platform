@@ -64,7 +64,7 @@ variable "route53_zone_id" {
 }
 
 variable "failover_record_name" {
-  description = "DNS record name for multi-region failover (e.g., idp.atlas.internal)"
+  description = "DNS record name for multi-region failover (e.g., idp.atlasidp.internal)"
   type        = string
   default     = "idp.atlasidp.internal"
 }

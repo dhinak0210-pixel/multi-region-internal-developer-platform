@@ -47,7 +47,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ${{ values.service_name }}
-          image: 123456789012.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}:0.1.0
+          image: {% if values.aws_account_id %}${{ values.aws_account_id }}{% else %}replace-with-aws-account-id{% endif %}.dkr.ecr.${{ values.aws_region }}.amazonaws.com/atlasidp/${{ values.service_name }}:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000

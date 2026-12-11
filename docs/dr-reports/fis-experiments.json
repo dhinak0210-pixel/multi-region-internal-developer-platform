@@ -1,72 +1,86 @@
 {
-  "description": "AtlasIDP chaos drill: delete serving pods and terminate 50% of Mumbai EKS workload node group instances to validate self-healing and SLO resilience.",
-  "stopConditions": [
+  "metadata": {
+    "platform": "AtlasIDP",
+    "targetEnvironment": "staging",
+    "primaryRegion": "ap-south-1",
+    "secondaryRegion": "ap-southeast-2",
+    "sourceModule": "infrastructure/modules/fis",
+    "executionStatus": "NOT_EXECUTED_IN_LIVE_AWS",
+    "note": "Do NOT pass placeholder IDs to AWS FIS. Deploy infrastructure/environments/staging via Terraform and resolve real ARNs from `terraform output` before running `aws fis start-experiment`."
+  },
+  "scenarios": [
     {
-      "source": "aws:cloudwatch:alarm",
-      "value": "arn:aws:cloudwatch:ap-south-1:123456789012:alarm:atlasidp-mlops-slo-critical"
-    }
-  ],
-  "targets": {
-    "mlopsServingPods": {
-      "resourceType": "aws:eks:pod",
-      "parameters": {
-        "clusterIdentifier": "arn:aws:eks:ap-south-1:123456789012:cluster/atlasidp-mumbai-eks",
+      "id": "FIS-01",
+      "name": "eks-workload-disruption",
+      "terraformTemplateKey": "eks_workload_disruption",
+      "actionId": "aws:eks:pod-delete",
+      "targetResourceType": "aws:eks:pod",
+      "targetParametersFromTerraform": {
+        "clusterIdentifier": "<FROM_TERRAFORM_OUTPUT:primary_eks_cluster_arn>",
         "namespace": "mlops-serving",
         "selectorType": "labelSelector",
-        "selectorValue": "app=mlops-inference-api"
-      },
-      "selectionMode": "PERCENT(50)"
-    },
-    "mumbaiWorkloadNodegroup": {
-      "resourceType": "aws:eks:nodegroup",
-      "resourceArns": [
-        "arn:aws:eks:ap-south-1:123456789012:nodegroup/atlasidp-mumbai-eks/atlasidp-mumbai-eks-ng/00000000-0000-0000-0000-000000000000"
-      ],
-      "selectionMode": "ALL"
-    }
-  },
-  "actions": {
-    "deleteMLOpsPods": {
-      "actionId": "aws:eks:pod-delete",
-      "description": "Delete 50% of mlops-inference-api pods in mlops-serving to verify topology spread and zero-downtime recovery",
-      "parameters": {
-        "gracePeriodSeconds": "5",
+        "selectorValue": "app=mlops-inference-api",
         "kubernetesServiceAccount": "fis-eks-sa"
       },
-      "targets": {
-        "Pods": "mlopsServingPods"
-      }
+      "stopConditionAlarmFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_stop_condition_alarm_arn>",
+      "roleArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_role_arn>",
+      "selectionMode": "PERCENT(50)",
+      "safetyDurationLimit": "PT5M"
     },
-    "terminateHalfWorkloadNodes": {
+    {
+      "id": "FIS-02",
+      "name": "eks-node-failure",
+      "terraformTemplateKey": "eks_node_failure",
       "actionId": "aws:eks:terminate-nodegroup-instances",
-      "description": "Terminate 50% of EC2 worker nodes in atlasidp-mumbai-eks-ng to verify Managed Node Group replacement and pod rescheduling",
-      "startAfter": [
-        "deleteMLOpsPods"
-      ],
+      "targetResourceType": "aws:eks:nodegroup",
+      "resourceArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:primary_eks_nodegroup_arn>",
+      "stopConditionAlarmFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_stop_condition_alarm_arn>",
+      "roleArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_role_arn>",
       "parameters": {
         "instanceTerminationPercentage": "50"
       },
-      "targets": {
-        "Nodegroups": "mumbaiWorkloadNodegroup"
-      }
-    }
-  },
-  "roleArn": "arn:aws:iam::123456789012:role/AtlasIDP-FISExperimentRole",
-  "logConfiguration": {
-    "cloudWatchLogsConfiguration": {
-      "logGroupArn": "arn:aws:logs:ap-south-1:123456789012:log-group:/aws/fis/atlasidp-chaos-drills:*"
+      "selectionMode": "ALL"
     },
-    "logSchemaVersion": 2
-  },
-  "experimentOptions": {
-    "accountTargeting": "single-account",
-    "emptyTargetResolutionMode": "fail"
-  },
-  "tags": {
-    "Project": "AtlasIDP",
-    "Environment": "primary",
-    "Owner": "platform-sre@atlasidp.internal",
-    "CostCenter": "CC-PLAT-001",
-    "ManagedBy": "terraform"
-  }
+    {
+      "id": "FIS-03",
+      "name": "network-connectivity-disruption",
+      "terraformTemplateKey": "network_disruption",
+      "actionId": "aws:network:disrupt-connectivity",
+      "targetResourceType": "aws:ec2:subnet",
+      "resourceArnsFromTerraform": "<FROM_TERRAFORM_OUTPUT:primary_private_subnet_arns>",
+      "stopConditionAlarmFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_stop_condition_alarm_arn>",
+      "roleArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_role_arn>",
+      "parameters": {
+        "duration": "PT2M",
+        "scope": "all"
+      },
+      "selectionMode": "ALL"
+    },
+    {
+      "id": "FIS-04",
+      "name": "database-connectivity-disruption",
+      "terraformTemplateKey": "aurora_failover",
+      "actionId": "aws:rds:failover-db-cluster",
+      "targetResourceType": "aws:rds:cluster",
+      "resourceArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:primary_aurora_cluster_arn>",
+      "stopConditionAlarmFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_stop_condition_alarm_arn>",
+      "roleArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_role_arn>",
+      "selectionMode": "ALL"
+    },
+    {
+      "id": "FIS-05",
+      "name": "regional-service-disruption",
+      "terraformTemplateKey": "regional_blackhole",
+      "actionId": "aws:network:disrupt-connectivity",
+      "targetResourceType": "aws:ec2:subnet",
+      "resourceArnsFromTerraform": "<FROM_TERRAFORM_OUTPUT:primary_public_subnet_arns>",
+      "stopConditionAlarmFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_stop_condition_alarm_arn>",
+      "roleArnFromTerraform": "<FROM_TERRAFORM_OUTPUT:fis_role_arn>",
+      "parameters": {
+        "duration": "PT3M",
+        "scope": "all"
+      },
+      "selectionMode": "ALL"
+    }
+  ]
 }
